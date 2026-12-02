@@ -29,7 +29,8 @@ await collectHtml(dist);
 for (const file of htmlFiles) {
   let html = await readFile(file, "utf8");
   const headMatch = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i);
-  if (!headMatch) throw new Error(path.relative(dist, file) + ": missing head element");
+  // Search Console verification HTML is a standalone token file, not a page template.
+  if (!headMatch) continue;
 
   const head = headMatch[1];
   const latestTagByKey = new Map();
