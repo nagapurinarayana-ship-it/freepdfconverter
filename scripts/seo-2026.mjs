@@ -46,8 +46,8 @@ const overrides = {
     'Crop, resize and compress handwritten declaration images for online forms with custom dimensions and maximum file-size targets.'
   ],
   'tools/organize-pdf.html': [
-    'Organize PDF Pages Online Free | Reorder & Delete | FreePDF Tools',
-    'Reorder PDF pages, move pages to the beginning or end, and delete unwanted pages online. This free PDF organizer works in your browser without uploading your file.'
+    'Organize PDF Pages Online Free — Arrange & Reorder | FreePDF Tools',
+    'Arrange and reorder PDF pages online free, move pages to the beginning or end, and delete unwanted pages. Process your PDF in the browser without uploading it.'
   ],
   'tools/ocr-pdf.html': [
     'OCR PDF Online Free — Scanned PDF to Word | FreePDF Tools',
