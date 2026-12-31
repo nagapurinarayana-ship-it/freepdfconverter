@@ -39,6 +39,15 @@ for (const file of htmlFiles) {
     if (key && singletonMetaKeys.has(key)) latestTagByKey.set(key, match[0]);
   }
 
+  // Share the final page copy, not older template text or twice-escaped entities.
+  const title = head.match(/<title>([^<]+)<\/title>/i)?.[1]?.replaceAll('"', "&quot;");
+  const description = latestTagByKey.get("name:description")?.match(/content="([^"]*)"/i)?.[1];
+  for (const [field, value] of [["title", title], ["description", description]]) {
+    if (!value) continue;
+    latestTagByKey.set("property:og:" + field, `<meta property="og:${field}" content="${value}">`);
+    latestTagByKey.set("name:twitter:" + field, `<meta name="twitter:${field}" content="${value}">`);
+  }
+
   const seen = new Set();
   const normalizedHead = head.replace(/<meta\b[^>]*>/gi, (tag) => {
     const key = metaKey(tag);

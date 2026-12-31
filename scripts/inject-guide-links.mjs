@@ -158,7 +158,7 @@ related["guides/pdf-page-size-a4-vs-letter.html"] = [
 related["guides/convert-old-doc-to-pdf.html"] = [
   ["guides/word-to-pdf-converter.html", "Convert Word to PDF"],
   ["guides/pdf-converter-without-upload.html", "Convert PDFs without uploading"],
-  ["guides/pdf-converter-file-formats.html", "PDF converter file formats"]
+  ["topics/pdf-converter-file-formats.html", "PDF converter file formats"]
 ];
 related["guides/password-protect-pdf.html"] = [
   ["guides/sign-pdf-online.html", "Sign a PDF locally"],

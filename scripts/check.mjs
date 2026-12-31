@@ -2,9 +2,11 @@ import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { articlePages, indexablePages } from "./site-config.mjs";
 import { SEARCH_INTENT_PATHS } from "./generate-search-intent-pages.mjs";
+import { allLocalizedPaths } from "./localized-content.mjs";
 
 const root = process.cwd();
 const generatedRoutes = new Set(SEARCH_INTENT_PATHS.map((relative) => relative.replace(/\\/g, "/")));
+for (const { path: url } of allLocalizedPaths()) generatedRoutes.add(url.slice(1));
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
 if (packageJson.dependencies?.["tesseract.js"] !== "7.0.0") throw new Error("OCR dependency tesseract.js must remain pinned to 7.0.0");
 if (packageJson.dependencies?.["@tesseract.js-data/eng"] !== "1.0.0") throw new Error("OCR English language data dependency must remain pinned to 1.0.0");
@@ -61,7 +63,7 @@ for (const file of await htmlFiles(root)) {
     if (generatedMatch) continue;
     if (!await localTargetExists(target)) broken.push(path.relative(root, file) + " -> " + href);
   }
-  const relative = path.relative(root, file);
+  const relative = path.relative(root, file).replaceAll(path.sep, "/");
   if (!indexablePages.includes(relative)) continue;
   const title = html.match(/<title>([^<]+)<\/title>/i)?.[1]?.trim();
   const description = html.match(/<meta\s+name="description"\s+content="([^"]+)"/i)?.[1]?.trim();

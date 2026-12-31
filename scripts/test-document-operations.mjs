@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { parseMsDoc } from "@file-viewer/doc";
+import { parseMsDoc } from "../node_modules/@file-viewer/doc/dist/msdoc/parser.js";
 
 const root = process.cwd();
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
@@ -9,7 +9,7 @@ assert.equal(packageJson.dependencies?.["@file-viewer/doc"], "3.1.2", "MS-DOC pa
 
 const wordSource = await readFile(path.join(root, "assets/js/word-to-pdf.js"), "utf8");
 assert.match(wordSource, /getMsDocParser/);
-assert.match(wordSource, /import\("\/assets\/vendor\/docjs\/index\.js"\)/);
+assert.match(wordSource, /import\("\/assets\/vendor\/docjs\/msdoc\/parser\.js"\)/);
 assert.match(wordSource, /\.doc/);
 assert.match(wordSource, /\.docx/);
 assert.match(wordSource, /parseOoxml/);

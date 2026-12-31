@@ -1,13 +1,13 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { canonicalPagePathname } from './site-config.mjs'
+import { canonicalPagePathname, decodeHtml } from './site-config.mjs'
 
 const dist = 'dist'
 const siteOrigin = String(process.env.SITE_ORIGIN || 'https://freepdfconverter-all-in-one.pages.dev').replace(/\/+$/, '')
 const overrides = {
   'index.html': [
-    'Free PDF Tools — Merge, Split, Compress & Convert | FreePDF Tools',
-    'Free online PDF tools to merge, split, compress, convert, sign, OCR and manage documents and images. Supported browser processing keeps source files on your device.'
+    'Free PDF Converter: Merge, Split & Compress | FreePDF Tools',
+    'Merge, split, compress and sign PDFs, convert Word documents and resize photos. Free tools run in your browser without uploading your files or signing up.'
   ],
   'pdf-converter-online.html': [
     'Free PDF Converter Online — Private, No Uploads | FreePDF Tools',
@@ -61,12 +61,6 @@ for (const file of files) {
   let html = await readFile(file, 'utf8')
   const relative = file.slice(dist.length + 1).replaceAll('\\', '/')
 
-  html = normalizeStructuredDataUrls(html, siteOrigin)
-
-  // Google no longer exposes general FAQ rich results for ordinary utility sites.
-  // Keep the visible questions, but remove FAQPage JSON-LD from generated HTML.
-  html = html.replace(/<script\s+type=["']application\/ld\+json["']>\s*\{[\s\S]*?["']@type["']\s*:\s*["']FAQPage["'][\s\S]*?<\/script>\s*/gi, '')
-
   // Google ignores meta keywords; remove build-generated keyword clutter.
   html = html.replace(/\s*<meta\s+name=["']keywords["'][^>]*>/gi, '')
 
@@ -82,12 +76,14 @@ for (const file of files) {
       .replace(/<meta\s+name=["']twitter:description["'][^>]*content=["'][^"']*["'][^>]*>/i, `<meta name="twitter:description" content="${escapeAttr(description)}">`)
   }
 
-  await writeFile(file, html, 'utf8')
+  await writeFile(file, normalizeStructuredData(html, siteOrigin), 'utf8')
 }
 
 console.log(`Applied people-first 2026 SEO cleanup to ${files.length} generated HTML pages.`)
 
-function normalizeStructuredDataUrls(html, origin) {
+function normalizeStructuredData(html, origin) {
+  const title = decodeHtml(html.match(/<title>([^<]+)<\/title>/i)?.[1] || '')
+  const description = decodeHtml(html.match(/<meta\s+name="description"\s+content="([^"]+)"/i)?.[1] || '')
   const urlKeys = new Set(['url', '@id', 'item', 'mainEntityOfPage', 'sameAs'])
   function cleanUrl(value) {
     if (typeof value !== 'string') return value
@@ -114,13 +110,20 @@ function normalizeStructuredDataUrls(html, origin) {
     return value
   }
   return html.replace(/(<script\s+type=["']application\/ld\+json["'][^>]*>)([\s\S]*?)(<\/script>)/gi, (full, open, raw, close) => {
-    try {
-      const parsed = JSON.parse(raw)
-      const normalized = normalizeValue(parsed)
-      return open + JSON.stringify(normalized).replace(/</g, '\\u003c') + close
-    } catch {
-      return full
+    const normalized = normalizeValue(JSON.parse(raw))
+    if (normalized['@type'] === 'FAQPage') return ''
+    if (normalized['@graph']) {
+      normalized['@graph'] = normalized['@graph'].filter(item => item['@type'] !== 'FAQPage')
+      if (!normalized['@graph'].length) return ''
     }
+    for (const node of normalized['@graph'] || [normalized]) {
+      const type = node['@type']
+      if (type === 'WebPage' && title) node.name = title
+      if (description && ['WebPage', 'CollectionPage', 'Article', 'SoftwareApplication'].includes(type)) {
+        node.description = description
+      }
+    }
+    return open + JSON.stringify(normalized).replace(/</g, '\\u003c') + close
   })
 }
 

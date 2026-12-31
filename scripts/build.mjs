@@ -114,7 +114,15 @@ for (const relative of htmlFiles) {
 if (origin) {
   for (const relative of [...indexablePages, ...supplementalPages]) {
     const file = path.join(dist, relative);
-    const html = await readFile(file, "utf8");
+    let html = await readFile(file, "utf8");
+    // Guide templates may still contain older copies of the generated page and article.
+    if (articlePages.has(relative) || relative === "guides/index.html") {
+      html = html.replace(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi, (tag, raw) => {
+        const data = JSON.parse(raw);
+        const nodes = data["@graph"] || [data];
+        return nodes.every(node => ["WebPage", "Article", "BreadcrumbList"].includes(node["@type"])) ? "" : tag;
+      });
+    }
     const pathname = pagePathname(relative);
     const canonical = origin + canonicalPagePathname(relative);
     const title = extract(html, /<title>([^<]+)<\/title>/i);
@@ -176,37 +184,11 @@ async function ensureGlobalUiAssets(rootDirectory) {
     let html = await readFile(file, "utf8");
     const hasStyles = /<link[^>]+href=["'][^"']*assets\/css\/styles\.css/i.test(html);
     const hasCommon = /<script[^>]+src=["'][^"']*assets\/js\/common\.js/i.test(html);
-    const hasMonetization = /<script[^>]+src=["'][^"']*assets\/js\/monetization-config\.js/i.test(html);
-    const hasAds = /<script[^>]+src=["'][^"']*assets\/js\/ads\.js/i.test(html);
     const additions = [];
     if (!hasStyles) additions.push('<link rel="stylesheet" href="/assets/css/styles.css">');
     if (!hasCommon) additions.push('<script src="/assets/js/common.js" defer></script>');
-    if (!hasMonetization) additions.push('<script src="/assets/js/monetization-config.js" defer></script>');
-    if (!hasAds) additions.push('<script src="/assets/js/ads.js" defer></script>');
-    if (!/<head[\s\S]*<\/head>/i.test(html)) continue;
-    if (additions.length) html = html.replace("</head>", additions.join("\n") + "\n</head>");
-
-    // Standardize monetization placement without duplicating existing zones.
-    // Homepage and tool templates already contain their purpose-built ad slots.
-    // Smaller pages get a top banner after the shell and one native slot before
-    // the footer, keeping the page useful while preserving strong viewability.
-    const hasTopAd = /data-ad-zone=["']top["']/i.test(html);
-    const hasFooterAd = /data-ad-zone=["']footer["']/i.test(html);
-
-    if (!hasTopAd && /<\/header>/i.test(html)) {
-      html = html.replace(
-        /(<\/header>)/i,
-        '$1<div class="container"><div class="ad-container" data-ad-zone="top" aria-label="Advertisement"></div></div>'
-      );
-    }
-
-    if (!hasFooterAd && /<\/main>/i.test(html)) {
-      html = html.replace(
-        /(<\/main>)/i,
-        '$1<div class="container"><div class="ad-container ad-container-footer" data-ad-zone="footer" aria-label="Advertisement"></div></div>'
-      );
-    }
-
+    if (!additions.length || !/<head[\s\S]*<\/head>/i.test(html)) continue;
+    html = html.replace("</head>", additions.join("\n") + "\n</head>");
     await writeFile(file, html, "utf8");
   }
 }
@@ -250,31 +232,7 @@ function structuredData(relative, canonical, title, description) {
     }) + "</script>";
   }
 
-  const breadcrumbItems = [{
-    "@type": "ListItem",
-    position: 1,
-    name: "Home",
-    item: origin + "/"
-  }];
-  if (relative.startsWith("guides/") && relative !== "guides/index.html") {
-    breadcrumbItems.push({
-      "@type": "ListItem",
-      position: 2,
-      name: "PDF Guides",
-      item: origin + "/guides/"
-    });
-  }
-  breadcrumbItems.push({
-    "@type": "ListItem",
-    position: breadcrumbItems.length + 1,
-    name: pageLabels[relative] || title.replace(/\s*\|.*$/, ""),
-    item: canonical
-  });
-
-  const graph = [{
-    "@type": "BreadcrumbList",
-    itemListElement: breadcrumbItems
-  }];
+  const graph = [];
 
   if (articlePages.has(relative)) {
     graph.push({
@@ -315,6 +273,7 @@ function structuredData(relative, canonical, title, description) {
     });
   }
 
+  if (!graph.length) return "";
   return '<script type="application/ld+json">' + JSON.stringify({
     "@context": "https://schema.org",
     "@graph": graph
@@ -328,7 +287,7 @@ async function fingerprintAssets() {
   // additional files using relative imports. Fingerprinting only the entry file
   // breaks those nested imports in production (the exact failure seen in the live
   // Word 97-2003 converter). The vendor directory is still version-pinned by npm
-  // and included in the service-worker precache.
+  // and cached by the service worker when a document needs it.
   const docjsRoot = path.join(assetRoot, "vendor", "docjs") + path.sep;
   const tesseractRoot = path.join(assetRoot, "vendor", "tesseract") + path.sep;
   const jszipRoot = path.join(assetRoot, "vendor", "jszip") + path.sep;
@@ -405,16 +364,13 @@ async function buildServiceWorker(mappings) {
     "/assets/favicon.svg",
     "/assets/icons/icon-192.png",
     "/assets/icons/icon-512.png",
-    "/assets/images/freepdf-tools-social.jpg",
-    ...indexablePages.filter((relative) => relative !== "index.html").map(pagePathname),
-    ...mappings.map((mapping) => "/" + mapping.newPath),
-    ...(await walk(path.join(dist, "assets/vendor/docjs")))
-      .map((file) => "/" + path.relative(dist, file).split(path.sep).join("/")),
-    ...(await walk(path.join(dist, "assets/vendor/jszip")))
-      .map((file) => "/" + path.relative(dist, file).split(path.sep).join("/")),
+    ...mappings
+      .filter(({ oldPath }) => /^assets\/(?:css\/.*\.css|js\/(?:common|home)\.js)$/.test(oldPath))
+      .map(({ newPath }) => "/" + newPath)
   ];
   const uniqueUrls = [...new Set(urls)];
-  const version = createHash("sha256").update(JSON.stringify(uniqueUrls)).digest("hex").slice(0, 10);
+  const version = createHash("sha256").update(JSON.stringify(uniqueUrls))
+    .update(await readFile(path.join(dist, "index.html"))).digest("hex").slice(0, 10);
   source = source.replace('"__CACHE_VERSION__"', JSON.stringify(version));
   source = source.replace("/*__PRECACHE_URLS__*/[]", JSON.stringify(uniqueUrls, null, 2));
   await writeFile(serviceWorkerPath, source, "utf8");

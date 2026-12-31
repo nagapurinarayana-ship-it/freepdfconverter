@@ -2,6 +2,7 @@ import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { articlePages, canonicalAliases, canonicalPagePathname, indexablePages, supplementalPages, pageDates, pagePathname } from "./site-config.mjs";
 import { allLocalizedPaths, englishPath } from "./localized-content.mjs";
+import { toolRegistry } from "./tool-registry.mjs";
 
 const root = process.cwd();
 const dist = path.join(root, "dist");
@@ -41,10 +42,9 @@ for (const relative of indexablePages) {
   if (description.length > 180) failures.push(relative + " -> meta description is unusually long (" + description.length + " chars)");
   if (h1Count !== 1) failures.push(relative + " -> expected exactly one H1, found " + h1Count);
 
-  const adMarkerIndex = html.indexOf("<!-- freepdf-effectivecpm:start -->");
-  const h1Index = html.search(/<h1\b/i);
-  if (adMarkerIndex === -1) failures.push(relative + " -> missing managed advertisement block");
-  if (adMarkerIndex !== -1 && h1Index !== -1 && adMarkerIndex < h1Index) failures.push(relative + " -> advertisement block appears before primary H1 content");
+  if (relative.startsWith("tools/") && /data-ad-zone|id="ad-choices"|\/(?:ads|monetization-config)\./i.test(html)) {
+    failures.push(relative + " -> advertising on a file-processing page");
+  }
 
   for (const match of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     try { JSON.parse(match[1]); } catch { failures.push(relative + " -> invalid JSON-LD"); }
@@ -90,6 +90,15 @@ const expectedLastmods = [
 if (JSON.stringify(lastmods) !== JSON.stringify(expectedLastmods)) failures.push("sitemap.xml -> lastmod set does not match page dates");
 
 const home = await readFile(path.join(dist, "index.html"), "utf8");
+const cards = [...home.matchAll(/<a class="tool-card" [^>]+>/g)].map((match) => match[0]);
+const publicTools = toolRegistry.filter((tool) => tool.home !== false);
+if (cards.length !== publicTools.length) failures.push("home -> expected one crawlable card per public tool");
+for (const tool of publicTools) {
+  const card = cards.find((tag) => tag.includes(`href="${tool.path.replace(/\.html$/, "")}"`));
+  if (!card || !card.includes(`data-category="${tool.category}"`) || !card.includes("data-keywords=") ||
+      !home.includes(`data-tool-filter="${tool.category}"`)) failures.push("home -> missing or unsearchable " + tool.label);
+}
+if (!home.includes('type="search"') || !/assets\/js\/home\.[a-f0-9]{10}\.js/.test(home)) failures.push("home -> tool finder is not wired");
 if (!/assets\/css\/styles\.[a-f0-9]{10}\.css/.test(home)) failures.push("build -> stylesheet is not fingerprinted");
 if (!/assets\/js\/common\.[a-f0-9]{10}\.js/.test(home)) failures.push("build -> common script is not fingerprinted");
 if (/assets\/css\/styles\.css|assets\/js\/common\.js/.test(home)) failures.push("build -> unfingerprinted core asset reference remains");
@@ -103,6 +112,8 @@ if (coreAssets.some((file) => /\.[a-f0-9]{10}\.(?:js|mjs)$/.test(file))) failure
 for (const coreFile of ["tool-controller.js", "image-tool-kit.js", "image-form-engine.js", "image-form-policy.js"]) {
   if (!coreAssets.includes(coreFile)) failures.push("build -> stable shared ESM core module is missing: " + coreFile);
 }
+const imageEngine = await readFile(path.join(dist, "assets/js/core/image-form-engine.js"), "utf8");
+if (!/\bdownloadBlob\s*\(/.test(imageEngine)) failures.push("Image exports -> missing individual downloads");
 const jsAssets = await readdir(path.join(dist, "assets/js"));
 const wordJsAsset = jsAssets.find((file) => /^word-to-pdf\.[a-f0-9]{10}\.js$/.test(file));
 if (!wordJsAsset) failures.push("Word converter -> fingerprinted word-to-pdf script is missing");
@@ -110,8 +121,7 @@ if (wordJsAsset) {
   const wordJsSource = await readFile(path.join(dist, "assets/js", wordJsAsset), "utf8");
   if (!wordJsSource.includes("getMsDocParser")) failures.push("Word converter -> legacy DOC parser loader is missing");
   if (!wordJsSource.includes(".doc") || !wordJsSource.includes(".docx")) failures.push("Word converter -> legacy and modern Word branches are missing");
-  if (!wordJsSource.includes("/assets/vendor/docjs/index.js")) failures.push("Word converter -> stable self-hosted MS-DOC parser path is missing");
-  if (/assets\/vendor\/docjs\/index\.[a-f0-9]{10}\.js/.test(wordJsSource)) failures.push("Word converter -> MS-DOC parser entry point was incorrectly fingerprinted");
+  if (!wordJsSource.includes("/assets/vendor/docjs/msdoc/parser.js")) failures.push("Word converter -> browser-only MS-DOC parser path is missing");
 }
 const photoPage = await readFile(path.join(dist, "tools/photo-compressor.html"), "utf8");
 if (!photoPage.includes('multiple') || !photoPage.includes('10 KB') || !photoPage.includes('customTarget') || !photoPage.includes('Millimetres') || !photoPage.includes('Centimetres')) {
@@ -125,7 +135,7 @@ if (!photoToolAsset) failures.push("Photo Compressor -> fingerprinted tool modul
 if (photoToolAsset) {
   const photoToolSource = await readFile(path.join(dist, "assets/js/tools", photoToolAsset), "utf8");
   if (!photoToolSource.includes("ToolController") || !photoToolSource.includes("multiple: true")) failures.push("Photo Compressor -> shared multi-file controller integration is missing");
-  if (!photoToolSource.includes("downloadBlob") || !photoToolSource.includes("image-form-policy")) failures.push("Photo Compressor -> direct download or shared policy integration is missing");
+  if (!photoToolSource.includes("downloadImageResults(") || !photoToolSource.includes("image-form-policy")) failures.push("Photo Compressor -> direct download or shared policy integration is missing");
   if (/JSZip|\.zip|ZIP|archive-engine|createZipBlob/i.test(photoToolSource)) failures.push("Photo Compressor -> ZIP/archive output code remains");
 }
 const thumbPage = await readFile(path.join(dist, "tools/thumb-impression-resizer.html"), "utf8");
@@ -138,7 +148,7 @@ const thumbToolAsset = toolJsAssets.find((file) => /^thumb-impression-resizer\.t
 if (!thumbToolAsset) failures.push("Thumb Impression Resizer -> fingerprinted tool module is missing");
 if (thumbToolAsset) {
   const thumbToolSource = await readFile(path.join(dist, "assets/js/tools", thumbToolAsset), "utf8");
-  if (!thumbToolSource.includes("encodeBestUnderTarget") || !thumbToolSource.includes("trimWhitespace") || !thumbToolSource.includes("downloadBlob")) failures.push("Thumb Impression Resizer -> shared encoder, cleanup or direct-download integration is missing");
+  if (!thumbToolSource.includes("encodeBestUnderTarget") || !thumbToolSource.includes("trimWhitespace") || !thumbToolSource.includes("downloadImageResults(")) failures.push("Thumb Impression Resizer -> shared encoder, cleanup or direct-download integration is missing");
   if (/\.zip\b/i.test(thumbToolSource)) failures.push("Thumb Impression Resizer -> ZIP archive output code remains");
 }
 const passportPage = await readFile(path.join(dist, "tools/passport-id-photo-maker.html"), "utf8");
@@ -151,7 +161,7 @@ const passportToolAsset = toolJsAssets.find((file) => /^passport-id-photo-maker\
 if (!passportToolAsset) failures.push("Passport & ID Photo Maker -> fingerprinted tool module is missing");
 if (passportToolAsset) {
   const passportToolSource = await readFile(path.join(dist, "assets/js/tools", passportToolAsset), "utf8");
-  if (!passportToolSource.includes("encodeBestUnderTarget") || !passportToolSource.includes("cropFocusY") || !passportToolSource.includes("downloadBlob")) failures.push("Passport & ID Photo Maker -> shared encoder, framing or direct-download integration is missing");
+  if (!passportToolSource.includes("encodeBestUnderTarget") || !passportToolSource.includes("cropFocusY") || !passportToolSource.includes("downloadImageResults(")) failures.push("Passport & ID Photo Maker -> shared encoder, framing or direct-download integration is missing");
   if (/\.zip\b/i.test(passportToolSource)) failures.push("Passport & ID Photo Maker -> ZIP archive output code remains");
 }
 const signaturePage = await readFile(path.join(dist, "tools/signature-resizer.html"), "utf8");
@@ -162,7 +172,7 @@ if (/JSZip|\.zip|ZIP/i.test(signaturePage)) failures.push("Signature Resizer -> 
 if (signatureToolAsset) {
   const signatureToolSource = await readFile(path.join(dist, "assets/js/tools", signatureToolAsset), "utf8");
   if (!signatureToolSource.includes("ToolController") || !signatureToolSource.includes("multiple: true")) failures.push("Signature Resizer -> shared multi-file controller integration is missing");
-  if (!signatureToolSource.includes("downloadBlob") || !signatureToolSource.includes("trimWhitespace")) failures.push("Signature Resizer -> direct download or whitespace-cleanup engine is missing");
+  if (!signatureToolSource.includes("downloadImageResults(") || !signatureToolSource.includes("trimWhitespace")) failures.push("Signature Resizer -> direct download or whitespace-cleanup engine is missing");
   if (/JSZip|\.zip|ZIP|archive-engine|createZipBlob/i.test(signatureToolSource)) failures.push("Signature Resizer -> ZIP/archive output code remains");
 }
 if (!photoToolAsset) failures.push("Photo Compressor -> fingerprinted photo tool module is missing");
@@ -179,7 +189,7 @@ if (!handwrittenToolAsset) failures.push("Handwritten Declaration Resizer -> fin
 if (handwrittenToolAsset) {
   const handwrittenToolSource = await readFile(path.join(dist, "assets/js/tools", handwrittenToolAsset), "utf8");
   if (!handwrittenToolSource.includes("ToolController") || !handwrittenToolSource.includes("multiple: true")) failures.push("Handwritten Declaration Resizer -> shared multi-file controller integration is missing");
-  if (!handwrittenToolSource.includes("encodeBestUnderTarget") || !handwrittenToolSource.includes("trimWhitespace") || !handwrittenToolSource.includes("downloadBlob")) failures.push("Handwritten Declaration Resizer -> shared encoder, cleanup or direct-download integration is missing");
+  if (!handwrittenToolSource.includes("encodeBestUnderTarget") || !handwrittenToolSource.includes("trimWhitespace") || !handwrittenToolSource.includes("downloadImageResults(")) failures.push("Handwritten Declaration Resizer -> shared encoder, cleanup or direct-download integration is missing");
   if (/\.zip\b/i.test(handwrittenToolSource)) failures.push("Handwritten Declaration Resizer -> ZIP archive output code remains");
 }
 
@@ -268,13 +278,21 @@ const redirects = await readFile(path.join(dist, "_redirects"), "utf8");
 if (!redirects.split(/\r?\n/).includes("/rotate-pdf-pages /tools/rotate-pdf 301")) failures.push("_redirects -> missing legacy rotate-page redirect");
 
 const docjsFiles = await readdir(path.join(dist, "assets/vendor/docjs"));
-if (!docjsFiles.includes("index.js")) failures.push("build -> stable MS-DOC parser entry point is missing");
+await access(path.join(dist, "assets/vendor/docjs/msdoc/parser.js"));
 if (!docjsFiles.includes("LICENSE.txt")) failures.push("build -> MS-DOC parser license is missing");
-if (!serviceWorker.includes("/assets/vendor/docjs/index.js")) failures.push("service-worker.js -> stable MS-DOC parser entry point is not precached");
 const jszipFiles = await readdir(path.join(dist, "assets/vendor/jszip"));
 if (!jszipFiles.includes("jszip.min.js")) failures.push("build -> stable JSZip runtime is missing");
 if (jszipFiles.some((file) => /^jszip\.[a-f0-9]{10}\.js$/.test(file))) failures.push("build -> JSZip runtime should remain at its stable vendor path");
-if (!serviceWorker.includes("/assets/vendor/jszip/jszip.min.js")) failures.push("service-worker.js -> JSZip runtime is not precached");
+const precache = JSON.parse(serviceWorker.match(/const PRECACHE_URLS = (\[[\s\S]*?\]);/)?.[1] || "[]");
+for (const url of ["/", "/offline", "/manifest.webmanifest"]) {
+  if (!precache.includes(url)) failures.push("service-worker.js -> missing offline shell URL " + url);
+}
+for (const [, asset] of home.matchAll(/(?:href|src)="\/?(assets\/(?:css\/[^"]+|js\/(?:common|home)\.[^"]+))"/g)) {
+  if (!precache.includes("/" + asset)) failures.push("service-worker.js -> missing homepage asset " + asset);
+}
+if (precache.some((url) => /^\/(?:tools|topics|guides|assets\/vendor)\/|\/(?:ads|monetization-config)\./.test(url))) {
+  failures.push("service-worker.js -> tools, vendor libraries and advertising should load on demand");
+}
 
 
 if (failures.length) {

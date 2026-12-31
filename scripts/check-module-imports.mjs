@@ -1,4 +1,5 @@
 import { access, readFile, readdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 
 const root = process.cwd();
@@ -9,6 +10,9 @@ for (const file of await walk(path.join(dist, "assets", "js"))) {
   if (!/\.(?:js|mjs)$/i.test(file)) continue;
 
   const source = await readFile(file, "utf8");
+  const syntax = spawnSync(process.execPath, ["--check", "--input-type=module"], { input: source, encoding: "utf8" });
+  if (syntax.error) throw syntax.error;
+  if (syntax.status !== 0) failures.push(path.relative(dist, file) + " -> " + syntax.stderr.trim());
   const specifiers = [];
 
   for (const match of source.matchAll(/\bfrom\s*["']([^"']+)["']/g)) specifiers.push(match[1]);
@@ -38,7 +42,7 @@ if (failures.length) {
   process.exit(1);
 }
 
-console.log("Module import validation passed.");
+console.log("Browser script syntax and module import validation passed.");
 
 async function walk(directory) {
   const result = [];

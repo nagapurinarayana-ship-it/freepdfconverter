@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { decodeHtml } from "./site-config.mjs";
 
 const root = process.cwd();
 const dist = path.join(root, "dist");
@@ -15,20 +16,11 @@ for (const name of files) {
   const file = path.join(toolsDir, name);
   let html = await readFile(file, "utf8");
   html = html.replace(/\n?\s*<script type="application\/ld\+json" data-tool-schema>[\s\S]*?<\/script>/gi, "");
-  // Replace any older standalone application schema so every tool page has
-  // exactly one application entity: the canonical SoftwareApplication below.
+  // The graph below owns both the page and its application.
   html = html.replace(/\n?\s*<script type="application\/ld\+json">([\s\S]*?)<\/script>/gi, (full, raw) => {
-    try {
-      const parsed = JSON.parse(raw);
-      const hasLegacyApplication = parsed?.["@type"] === "WebApplication" ||
-        parsed?.["@type"] === "SoftwareApplication" ||
-        (Array.isArray(parsed?.["@graph"]) && parsed["@graph"].some((item) =>
-          item?.["@type"] === "WebApplication" || item?.["@type"] === "SoftwareApplication"
-        ));
-      return hasLegacyApplication ? "" : full;
-    } catch {
-      return full;
-    }
+    const parsed = JSON.parse(raw);
+    const nodes = parsed["@graph"] || [parsed];
+    return nodes.every(node => ["WebPage", "WebApplication", "SoftwareApplication"].includes(node["@type"])) ? "" : full;
   });
 
   const title = decodeHtml(extract(html, /<title>([^<]+)<\/title>/i));
@@ -77,13 +69,4 @@ console.log(`Injected tool structured data into ${files.length} PDF tool pages.`
 
 function extract(html, pattern) {
   return html.match(pattern)?.[1]?.trim() || "";
-}
-
-function decodeHtml(value) {
-  return value
-    .replace(/&amp;/g, "&")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">");
 }

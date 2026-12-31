@@ -178,7 +178,7 @@ export const LOCALIZED_TOPIC_CONTENT = {
     },
     "topic-ocr-pdf-accuracy": {
       slug: "precision-ocr-pdf",
-      title: "Précision OCR PDF : facteurs qui influencent le résultat | FreePDF Tools",
+      title: "OCR sur PDF : ce qui influence la précision | FreePDF Tools",
       description: "Comprendre l'impact de la résolution, du contraste, de l'orientation, des colonnes et des tableaux sur l'OCR PDF.",
       eyebrow: "OCR · précision",
       h1: "OCR PDF : améliorer la précision",

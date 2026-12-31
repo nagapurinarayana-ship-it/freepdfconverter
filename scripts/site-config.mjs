@@ -1,5 +1,10 @@
 import { toolRegistry } from "./tool-registry.mjs";
 
+export function decodeHtml(value) {
+  return value.replaceAll("&quot;", '"').replaceAll("&#39;", "'")
+    .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+}
+
 export const indexablePages = [
   "index.html",
   "pdf-converter-online.html",
@@ -122,23 +127,25 @@ export const articlePages = new Set([
 ]);
 
 export const pageDates = Object.fromEntries(indexablePages.map((relative) => [relative, "2026-08-13"]));
-pageDates["index.html"] = "2026-10-02";
+pageDates["index.html"] = "2026-12-31";
 pageDates["pdf-converter-online.html"] = "2026-09-27";
 pageDates["about.html"] = "2026-10-02";
 pageDates["guides/index.html"] = "2026-10-02";
 pageDates["guides/reduce-pdf-file-size-for-email.html"] = "2026-08-31";
-pageDates["tools/organize-pdf.html"] = "2026-10-09";
+pageDates["tools/organize-pdf.html"] = "2026-12-31";
 pageDates["guides/organize-pdf-pages.html"] = "2026-10-09";
 pageDates["guides/pdf-to-jpg-vs-png.html"] = "2026-10-09";
-pageDates["tools/pdf-to-word.html"] = "2026-09-27";
-pageDates["tools/word-to-pdf.html"] = "2026-09-27";
+pageDates["tools/pdf-to-word.html"] = "2026-12-31";
+pageDates["tools/word-to-pdf.html"] = "2026-12-31";
 pageDates["guides/are-online-pdf-converters-safe.html"] = "2026-08-12";
 pageDates["guides/pdf-converter-without-upload.html"] = "2026-08-12";
 pageDates["guides/pdf-to-word-converter.html"] = "2026-09-27";
 pageDates["guides/word-to-pdf-converter.html"] = "2026-09-27";
-pageDates["tools/compress-pdf.html"] = "2026-09-28";
+pageDates["tools/compress-pdf.html"] = "2026-12-31";
 pageDates["guides/compress-pdf.html"] = "2026-09-28";
-pageDates["tools/ocr-pdf.html"] = "2026-09-28";
+pageDates["tools/ocr-pdf.html"] = "2026-12-31";
+pageDates["tools/pdf-to-image.html"] = "2026-12-31";
+pageDates["tools/extract-pdf-text.html"] = "2026-12-31";
 pageDates["tools/sign-pdf.html"] = "2026-10-02";
 pageDates["guides/sign-pdf-online.html"] = "2026-10-02";
 pageDates["tools/protect-pdf.html"] = "2026-10-02";
@@ -199,7 +206,7 @@ for (const imageFormPath of [
   "tools/thumb-impression-resizer.html",
   "tools/passport-id-photo-maker.html",
   "tools/handwritten-declaration-resizer.html"
-]) pageDates[imageFormPath] = "2026-10-06";
+]) pageDates[imageFormPath] = "2026-12-31";
 
 export const articlePublishedDates = {
   "guides/reduce-pdf-file-size-for-email.html": "2026-08-31",

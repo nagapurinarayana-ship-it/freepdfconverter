@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import vm from "node:vm";
 
 const [serviceWorker, headers] = await Promise.all([
   readFile(new URL("../service-worker.js", import.meta.url), "utf8"),
@@ -26,4 +27,23 @@ for (const pattern of [
 assert.match(headers, /\/service-worker\.js\s*\n\s*Cache-Control: no-cache, no-store, must-revalidate/,
   "the service worker script itself must always be rechecked");
 
-console.log("Cache policy tests passed: navigation and code revalidate each load, and offline cache fallback remains enabled.");
+const handlers = {};
+const origin = "https://example.test";
+const saved = [];
+vm.runInNewContext(serviceWorker, {
+  self: { location: { origin }, addEventListener(name, handler) { handlers[name] = handler; } },
+  caches: { open: async () => ({ addAll: urls => saved.push(...urls) }) },
+  URL
+});
+const moduleUrl = "/assets/js/core/image-form-engine.js?v=photo-v1";
+let write;
+handlers.message({
+  source: { url: origin + "/tools/passport-id-photo-maker?utm_source=example" },
+  data: { type: "cache-open-tool", assets: [moduleUrl, moduleUrl, "/private.pdf", "https://example.org/file.js", "/assets/js/app.js?name=example"] },
+  waitUntil(task) { write = task; }
+});
+await write;
+assert.deepEqual(saved, ["/tools/passport-id-photo-maker", moduleUrl],
+  "cache versioned modules on a direct visit, not arbitrary requests or tracking parameters");
+
+console.log("Cache policy tests passed: revalidation, offline fallback and direct tool dependencies.");
