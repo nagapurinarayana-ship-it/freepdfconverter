@@ -30,7 +30,7 @@ assets/js/tools/<tool>.tool.js
 ## Patterns
 
 ### Tool Registry
-`scripts/tool-registry.mjs` is the single source of truth for public tool metadata and optional guide relationships. New public tools should be added there. When a tool has a `guide` entry, the build automatically validates the guide and generates the tool↔guide link block.
+`scripts/tool-registry.mjs` is the single source of truth for public tool metadata and optional guide relationships. New public tools should be added there. The build emits one crawlable link per tool; `assets/js/home.js` filters those links locally by category and search terms. When a tool has a `guide` entry, the build automatically validates the guide and generates the tool↔guide link block.
 
 ### Tool Controller
 `assets/js/core/tool-controller.js` owns common page lifecycle concerns:
@@ -47,10 +47,15 @@ assets/js/tools/<tool>.tool.js
 Tool modules should not duplicate this plumbing.
 
 ### Core Engines
-Reusable algorithms live under `assets/js/core/`. Image processing is centralized in `image-tool-kit.js`, form-image policies in `image-form-policy.js`, target encoding in `image-form-engine.js`, and direct individual-download handling remains part of each tool module; batch tools must never package user outputs into ZIP archives. PDF-specific algorithms should follow the same pattern as PDF tools are migrated.
+Reusable algorithms live under `assets/js/core/`. Image processing is centralized in `image-tool-kit.js`, form-image policies in `image-form-policy.js`, and target encoding and individual downloads in `image-form-engine.js`. Only maximum-width workflows opt into additional downscaling. Fixed-size exports report missed byte limits. Batch tools must never package user outputs into ZIP archives.
+
+PDF.js readers use `readPdf` and `releasePdf` from `assets/js/common.js`. Release the loading task on failure and when clearing or replacing a document. A one-shot operation such as target compression should release its reader in `finally`.
 
 ### Tool Modules
-Each tool gets one isolated module under `assets/js/tools/`. The runtime dynamically imports the module from the page's `data-tool` value. The runtime itself does not need to be edited when a new tool is added.
+Each modular tool has an isolated module under `assets/js/tools/`. The runtime can dynamically import the module from the page's `data-tool` value. The five image tools use fingerprinted static module entries instead, with stable relative imports for shared code. The runtime itself does not need to be edited when a new tool is added.
+
+### Public pages and advertising
+`scripts/inject-effective-cpm.mjs` adds a single opt-in placement after the content of eligible browsing pages only. No tool template should reference the ad loader. The service worker precaches the small site shell; public tool dependencies are cached as needed, retaining versioned module URLs. Never cache selected files or exported results.
 
 ## Adding a new tool
 
