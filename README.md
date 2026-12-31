@@ -44,6 +44,8 @@ The browser reads selected files through the File API and passes their bytes dir
 
 PDF processing uses self-hosted pdf-lib, Mozilla PDF.js, JSZip and QPDF WebAssembly. The build also copies the MS-DOC parser, Tesseract.js and English, German, French and Spanish OCR models from installed dependencies. Check network activity with a synthetic file: requests for those public assets are expected; file uploads are not.
 
+Cloudflare Pages adds its Web Analytics script to deployed pages, including tools. Its page-view and performance requests are separate from optional ads and do not require a file. See the [analytics disclosure](https://freepdfconverter-all-in-one.pages.dev/privacy#analytics).
+
 The service worker initially caches the home page, offline fallback and essential assets. It revalidates pages and code online and caches tool dependencies on demand. Revisit a tool offline only after it and the libraries you need have loaded online. Browser storage limits and site updates can evict cached resources. Selected files, passwords and generated downloads are not placed in this cache.
 
 ## Build and verify
