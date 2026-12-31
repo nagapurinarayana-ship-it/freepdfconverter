@@ -1,17 +1,8 @@
 import { ToolController } from "../core/tool-controller.js";
 import { createImageAdjuster } from "../core/image-adjuster.js";
 import { loadImage } from "../core/image-tool-kit.js";
-import { encodeBestUnderTarget } from "../core/image-form-engine.js";
-import {
-  QUALITY_LADDER,
-  WIDTH_LADDER,
-  chooseExtension,
-  clampPixels,
-  isTargetReached,
-  reductionPercent,
-  resolveDimensions,
-  targetBytesFromSelection
-} from "../core/image-form-policy.js";
+import { bindImageSizeFields, downloadImageResults, encodeBestUnderTarget } from "../core/image-form-engine.js";
+import { resolveDimensions, targetBytesFromSelection } from "../core/image-form-policy.js";
 
 const MB = window.FreePDF.MB;
 const MAX_FILE = 25 * MB;
@@ -21,12 +12,6 @@ const MAX_TOTAL_BYTES = 100 * MB;
 function revokeUrls(urls = []) {
   for (const url of urls) URL.revokeObjectURL(url);
   urls.length = 0;
-}
-
-function escapeText(value) {
-  return String(value).replace(/[&<>"]/g, function (char) {
-    return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char];
-  });
 }
 
 function renderPreview(url, container, label, options = {}) {
@@ -249,11 +234,11 @@ export function mount() {
     onFilesSelected: async ({ files, state, el }) => {
       revokeUrls(state.previewUrls || []);
       revokeUrls(state.outputUrls || []);
-      state.previewUrls = [];
+      revokeUrls(state.editorUrls || []);
       state.outputUrls = [];
-      state.images = [];
 
-      state.images = [];
+      state.editor?.destroy?.();
+      state.editor = null;
       state.editorUrls = [];
       state.editorSources = [];
       state.cropSelections = [];
@@ -286,7 +271,6 @@ export function mount() {
 
       state.previewUrls = [];
       state.outputUrls = [];
-      state.images = [];
       revokeUrls(state.editorUrls || []);
       state.editor?.destroy?.();
       state.editorUrls = [];
@@ -302,9 +286,9 @@ export function mount() {
       el.resultList.textContent = "";
       el.inputPreview.textContent = "";
       el.outputPreview.textContent = "";
-      el.customTargetWrap.hidden = true;
     },
-    onProcess: async ({ files, state, el, setProgress, setStatus, formatBytes, safeBaseName, downloadBlob }) => {
+    onProcess: async (context) => {
+      const { files, state, el, setProgress, setStatus } = context;
       const targetBytes = targetBytesFromSelection(el.targetSize.value, el.customTarget.value);
       const baseOptions = {
         mode: el.dimensionMode.value,
@@ -335,10 +319,7 @@ export function mount() {
           "info"
         );
 
-        const cached = state.images.find(function (entry) {
-          return entry.file === file;
-        });
-        const image = cached?.image || await loadImage(file);
+        const image = state.editorSources[index]?.image || await loadImage(file);
 
         let cropSelection = state.cropSelections[index] || null;
         if (index === state.activeIndex && state.editor?.getCropRect) {
@@ -357,6 +338,7 @@ export function mount() {
           dimensions,
           mime,
           targetBytes,
+          allowDownscale: baseOptions.mode === "max-width",
           cropMode: manualFraming ? "fill" : cropMode,
           background,
           cropRect: manualFraming ? cropSelection : null,
@@ -372,15 +354,7 @@ export function mount() {
         const outputUrl = URL.createObjectURL(result.blob);
         state.outputUrls.push(outputUrl);
 
-        results.push({
-          file,
-          blob: result.blob,
-          url: outputUrl,
-          width: result.width,
-          height: result.height,
-          reached: result.reached,
-          reduction: reductionPercent(file.size, result.blob.size)
-        });
+        results.push({ file, url: outputUrl, ...result });
 
         if (index === 0) {
           renderPreview(
@@ -392,51 +366,10 @@ export function mount() {
         }
       }
 
-      for (const result of results) {
-        downloadBlob(
-          result.blob,
-          safeBaseName(result.file.name) + "-optimized." + chooseExtension(mime)
-        );
-      }
-
-      const targetMissed = results.some((result) => !result.reached);
-      const transparentOutput = background === "keep" && mime !== "image/jpeg";
-
-      el.outputSummary.textContent =
-        results.length + " file" + (results.length === 1 ? "" : "s") +
-        " optimized · target " + formatBytes(targetBytes) +
-        (transparentOutput ? " · transparency preserved" : "") +
-        (targetMissed ? " · closest safe result for one or more files" : " · target met");
-
-      el.resultList.textContent = "";
-      for (const result of results) {
-        const row = document.createElement("div");
-        row.className = "result-row";
-        row.innerHTML =
-          "<strong>" + escapeText(result.file.name) + "</strong>" +
-          "<span>" + formatBytes(result.file.size) + " → " + formatBytes(result.blob.size) +
-          " · " + result.width + "×" + result.height + " px · " +
-          result.reduction.toFixed(1) + "% smaller" +
-          (result.reached ? " · target met" : " · closest safe result") +
-          "</span>";
-
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.download =
-          safeBaseName(result.file.name) + "-optimized." + chooseExtension(mime);
-        link.textContent = "Download";
-
-        row.appendChild(link);
-        el.resultList.appendChild(row);
-      }
-
-      setProgress(100);
-      setStatus(
-        results.length > 1
-          ? "Done — optimized " + results.length + " files. Individual downloads were started. Your browser may ask to allow multiple downloads."
-          : "Done — optimized the image and started the download.",
-        "success"
-      );
+      downloadImageResults(context, results, {
+        suffix: "optimized", targetBytes,
+        detail: background === "keep" && mime !== "image/jpeg" ? "transparency preserved" : ""
+      });
     },
     onError: (error, { setStatus }) => {
       const message =
@@ -450,7 +383,7 @@ export function mount() {
   });
 
   controller.mount();
-  controller.el.dpi.hidden = controller.el.dimensionUnit.value === "px";
+  bindImageSizeFields(controller.el);
   controller.el.adjuster.hidden = true;
 
   function syncDimensionControls() {
@@ -458,8 +391,6 @@ export function mount() {
     const framing = framingIsActive(controller.el);
 
     controller.el.dimensionFields.hidden = mode === "original";
-    controller.el.dimensionUnit.disabled = mode === "original";
-    controller.el.dpi.disabled = mode !== "exact" && mode !== "physical";
     controller.el.cropMode.disabled = mode !== "exact" || framing;
 
     if (framing) controller.el.cropMode.value = "fill";
@@ -468,22 +399,9 @@ export function mount() {
     }
   }
 
-  controller.el.targetSize.addEventListener("change", function () {
-    controller.el.customTargetWrap.hidden = controller.el.targetSize.value !== "custom";
-  });
-
-  controller.el.dimensionMode.addEventListener("change", function () {
-    syncDimensionControls();
-  });
-
-  controller.el.dimensionUnit.addEventListener("change", function () {
-    controller.el.dpi.hidden = controller.el.dimensionUnit.value === "px";
-    syncDimensionControls();
-  });
-
-  controller.el.keepAspect.addEventListener("change", function () {
-    syncDimensionControls();
-  });
+  controller.el.dimensionMode.addEventListener("change", syncDimensionControls);
+  controller.el.dimensionUnit.addEventListener("change", syncDimensionControls);
+  controller.el.keepAspect.addEventListener("change", syncDimensionControls);
 
   function syncFramingAspect() {
     if (!framingIsActive(controller.el) || !controller.state.editor) return;
