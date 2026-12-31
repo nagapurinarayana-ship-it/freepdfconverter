@@ -97,9 +97,13 @@ export class ToolController {
     }
 
     try {
+      this.busy = true;
       this.file = candidates[0] || null;
       this.files = candidates;
       this.ready = false;
+      this.updateAvailability();
+      this.el.outputPreview?.replaceChildren();
+      this.setProgress(0);
 
       if (this.multiple) {
         await (this.options.onFilesSelected?.(this.context()) ?? this.options.onFileSelected?.(this.context()));
@@ -125,10 +129,11 @@ export class ToolController {
         "error"
       );
       console.error("FreePDF file selection failed:", error);
+    } finally {
+      this.busy = false;
+      this.updateAvailability();
+      this.updateFileSummary();
     }
-
-    this.updateAvailability();
-    this.updateFileSummary();
   }
 
   validateFile(file) {
@@ -146,14 +151,28 @@ export class ToolController {
   async run() {
     if (this.busy || !this.ready || (!this.multiple && !this.file) || (this.multiple && !this.files.length)) return;
 
+    this.setProgress(0);
+    this.el.outputPreview?.replaceChildren();
+    this.el.resultList?.replaceChildren();
+    if (this.el.outputSummary) this.el.outputSummary.textContent = "Not processed yet";
+
+    const invalid = Object.values(this.el).find(field => field.type === "number" && !field.reportValidity());
+    if (invalid) {
+      const label = invalid.getAttribute("aria-label") || invalid.labels[0]?.textContent.trim();
+      this.setStatus(label ? label + ": " + invalid.validationMessage : invalid.validationMessage, "error");
+      return;
+    }
+
     this.busy = true;
     this.updateAvailability();
-
     try {
       await this.options.onProcess(this.context());
     } catch (error) {
       this.setProgress(0);
-      if (this.options.onError) {
+      this.el.outputPreview?.replaceChildren();
+      if (error?.message === "dimensions-too-large") {
+        this.setStatus("Choose output dimensions of 6,000 pixels or less per side.", "error");
+      } else if (this.options.onError) {
         this.options.onError(error, this.context());
       } else {
         this.setStatus(
@@ -172,10 +191,10 @@ export class ToolController {
     this.file = null;
     this.files = [];
     this.ready = false;
-    this.state = Object.assign({}, this.options.initialState || {});
     this.el.input.value = "";
     this.setProgress(0);
     this.options.onReset?.(this.context());
+    this.state = Object.assign({}, this.options.initialState || {});
     this.setStatus(this.options.initialMessage || "Choose a file to begin.", "info");
     this.updateAvailability();
     this.updateFileSummary();
@@ -205,11 +224,14 @@ export class ToolController {
   }
 
   updateAvailability() {
+    this.el.input.disabled = this.busy;
     this.el.action.disabled = this.busy || !this.ready;
     this.el.clear.disabled = this.busy || (!this.file && !this.files.length);
   }
 
   updateFileSummary() {
+    const totalBytes = window.FreePDF.totalSize(this.files);
+    if (this.el.originalSize) this.el.originalSize.textContent = this.files.length ? window.FreePDF.formatBytes(totalBytes) : "—";
     if (!this.el.summary) return;
 
     if (!this.multiple) {
@@ -221,10 +243,10 @@ export class ToolController {
 
     if (!this.files.length) {
       this.el.summary.textContent = this.options.emptySummary || "No files selected";
+      this.el.summary.removeAttribute("title");
       return;
     }
 
-    const totalBytes = this.files.reduce((sum, file) => sum + file.size, 0);
     const visibleNames = this.files.slice(0, 3).map((file) => file.name);
     const extraCount = this.files.length - visibleNames.length;
     const nameText = visibleNames.join(" · ") + (extraCount > 0 ? " · +" + extraCount + " more" : "");

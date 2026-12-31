@@ -45,7 +45,12 @@ export function drawContain(image, ctx, width, height) {
 }
 
 export function makeBlob(canvas, mime, quality) {
-  return new Promise((resolve) => canvas.toBlob(resolve, mime, quality));
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (blob && blob.size && blob.type === mime) resolve(blob);
+      else reject(new Error("encode-failed"));
+    }, mime, quality);
+  });
 }
 
 export async function findClosestBlob({ createCanvasForAttempt, mime, targetBytes, minQuality = 0.1, maxQuality = 0.95, iterations = 9 }) {
