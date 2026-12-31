@@ -9,7 +9,7 @@
 <script src="../assets/js/common.js" defer></script>
 <script type="module" src="../assets/js/tools/photo-compressor.tool.js"></script>
 <script type="module" src="../assets/js/tools/photo-compressor.entry.js"></script>
-<script src="../assets/js/monetization-config.js" defer></script><script src="../assets/js/ads.js" defer></script>
+
 <link rel="canonical" href="https://freepdfconverter-all-in-one.pages.dev/tools/photo-compressor">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
 <meta property="og:type" content="website"><meta property="og:site_name" content="FreePDF Tools">
@@ -29,9 +29,9 @@
 <header class="site-header"><div class="container header-inner"><a class="logo" href="../"><span class="logo-mark">PDF</span><span>FreePDF Tools</span></a><nav class="main-nav" aria-label="Main navigation"><a href="../#tools">Tools</a><a href="../guides/">Guides</a><a href="../privacy">Privacy</a><a href="../about">About</a></nav></div></header>
 <main id="main">
 <section class="tool-hero"><div class="container"><div class="breadcrumbs"><a href="../">Home</a> / Photo Compressor</div><span class="eyebrow">Free · local processing · batch ready</span>
-<h1>Compress and resize photos for online forms</h1>
-<p class="lead">Target a maximum file size such as 10KB, 20KB or 100KB, resize in pixels or physical units, crop to a required shape, and process multiple images together. Your source images stay on your device.</p></div></section>
-<div class="container"><div class="ad-container" data-ad-zone="top" aria-label="Advertisement"></div></div>
+<h1>Compress and resize photos</h1>
+<p class="lead">Set a size limit like 20 KB or 100 KB and adjust the dimensions of one or more photos.</p></div></section>
+
 <div class="container tool-shell">
 <section class="tool-panel" aria-labelledby="photo-title">
 <h2 id="photo-title">1. Select your image(s)</h2>
@@ -104,7 +104,7 @@
 <h2>Batch processing</h2>
 <p>When several photographs need the same settings, select multiple files at once. Each image is processed independently and every result is downloaded as its own file. A per-file result list also shows the original size, output size, dimensions and whether the target was met.</p>
 <h2>How target compression works</h2>
-<ol><li>The browser reads each image locally.</li><li>The selected dimension policy creates candidate output sizes.</li><li>For JPG and WebP, the encoder searches quality values and then lower dimensions when necessary.</li><li>PNG is resized without pretending that a lossy quality slider exists.</li><li>The tool returns the highest-quality safe result that reaches the limit, or reports the closest tested result.</li></ol>
+<ol><li>The browser reads each image locally.</li><li>JPG and WebP support adjustable quality. PNG uses lossless encoding.</li><li>Only the maximum-width mode can reduce dimensions further to fit your file size limit. Choose an exact box or keep original dimensions when the pixel size matters.</li><li>If a file is still over the limit, its download is marked as over the limit. Check each result before submitting it.</li></ol>
 <h2>Related guides</h2>
 <p><a href="../guides/compress-photo-to-20kb">How to compress a photo to 20KB, 50KB or 100KB →</a> · <a href="../guides/resize-signature-for-forms">How to resize a signature for online forms →</a></p>
 <p><a href="../topics/image-upload-requirements">Photo, signature and form image requirements →</a></p>
