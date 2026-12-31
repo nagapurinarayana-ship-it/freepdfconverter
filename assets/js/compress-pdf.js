@@ -64,9 +64,7 @@
     return new Promise(function (resolve, reject) { canvas.toBlob(function (blob) { if (blob) resolve(blob); else reject(new Error("jpeg-encode-failed")); }, "image/jpeg", quality); });
   }
 
-  async function renderPdfCandidate(pdfjs, bytes, settings) {
-    var loadingTask = pdfjs.getDocument({ data: bytes.slice(0) });
-    var pdf = await loadingTask.promise;
+  async function renderPdfCandidate(pdf, settings) {
     var PDFDocument = window.PDFLib && window.PDFLib.PDFDocument;
     if (!PDFDocument) throw new Error("pdf-lib-not-loaded");
     var output = await PDFDocument.create({ addDefaultPage: false, updateMetadata: false });
@@ -78,25 +76,40 @@
         context.fillStyle = "#ffffff"; context.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: context, viewport: viewport }).promise;
         var imageBlob = await canvasToJpeg(canvas, settings.quality); var imageBytes = new Uint8Array(await imageBlob.arrayBuffer()); var image = await output.embedJpg(imageBytes);
-        var outPage = output.addPage([viewport.width, viewport.height]); outPage.drawImage(image, { x: 0, y: 0, width: outPage.getWidth(), height: outPage.getHeight() });
+        const size = page.getViewport({ scale: 1 });
+        var outPage = output.addPage([size.width, size.height]); outPage.drawImage(image, { x: 0, y: 0, width: size.width, height: size.height });
         U.setProgress(el.progress, 20 + Math.round((pageNumber / pdf.numPages) * 45)); page.cleanup();
       }
       var saved = await output.save({ useObjectStreams: true, addDefaultPage: false }); return new Blob([saved], { type: "application/pdf" });
-    } finally { canvas.width = 1; canvas.height = 1; if (pdf.cleanup) pdf.cleanup(); if (pdf.destroy) await pdf.destroy(); }
+    } finally { canvas.width = 1; canvas.height = 1; }
   }
 
   async function targetCompress(bytes, targetBytes) {
     var policy = await policyPromise; var pdfjs = await loadPdfJs(); var best = null;
-    for (var i = 0; i < policy.TARGET_CANDIDATES.length; i++) {
-      var settings = policy.TARGET_CANDIDATES[i]; U.setStatus(el.status, "Trying target-size setting " + (i + 1) + " of " + policy.TARGET_CANDIDATES.length + "…", "info");
-      var candidate = await renderPdfCandidate(pdfjs, bytes, settings); if (!best || candidate.size < best.size) best = candidate;
-      if (policy.isTargetReached(candidate.size, targetBytes)) return { blob: candidate, reached: true };
+    const pdf = await U.readPdf(pdfjs, new Uint8Array(bytes));
+    try {
+      for (var i = 0; i < policy.TARGET_CANDIDATES.length; i++) {
+        var settings = policy.TARGET_CANDIDATES[i]; U.setStatus(el.status, "Trying target-size setting " + (i + 1) + " of " + policy.TARGET_CANDIDATES.length + "…", "info");
+        var candidate = await renderPdfCandidate(pdf, settings); if (!best || candidate.size < best.size) best = candidate;
+        if (policy.isTargetReached(candidate.size, targetBytes)) return { blob: candidate, reached: true };
+      }
+      return { blob: best, reached: false };
+    } finally {
+      await U.releasePdf(pdf);
     }
-    return { blob: best, reached: false };
   }
 
   async function compress() {
-    if (busy || !file) return; busy = true; update();
+    if (busy || !file) return;
+    el.outputSize.textContent = "—";
+    el.savings.textContent = "—";
+    if (el.mode.value === "target" && el.target.value === "custom" && !el.customTarget.reportValidity()) {
+      U.setProgress(el.progress, 0);
+      U.setStatus(el.status, "Custom maximum size (KB): " + el.customTarget.validationMessage, "error");
+      return;
+    }
+    busy = true;
+    update();
     try {
       var policy = await policyPromise; U.setProgress(el.progress, 4); var bytes = await file.arrayBuffer(); U.setProgress(el.progress, 15);
       var outputBlob; var targetReached = true;
@@ -113,7 +126,7 @@
       }
       if (!outputBlob || !outputBlob.size) throw new Error("empty-output");
       var outputSize = outputBlob.size; el.outputSize.textContent = U.formatBytes(outputSize); var reduction = policy.reductionPercent(file.size, outputSize); el.savings.textContent = reduction.toFixed(reduction >= 10 ? 0 : 1) + "%";
-      if (outputSize >= file.size && el.mode.value === "lossless") { U.setProgress(el.progress, 100); U.setStatus(el.status, "This PDF was already efficiently compressed for the lossless pass. No larger replacement was downloaded.", "info"); return; }
+      if (outputSize >= file.size) { U.setProgress(el.progress, 100); U.setStatus(el.status, "The selected settings could not reduce this PDF. No larger replacement was downloaded.", "info"); return; }
       U.downloadBlob(outputBlob, U.safeBaseName(file.name) + "-compressed.pdf"); U.setProgress(el.progress, 100);
       if (el.mode.value === "target" && !targetReached) U.setStatus(el.status, "Closest result: " + U.formatBytes(outputSize) + ". The requested target was not reached without more severe degradation, so the tool stopped at its safest tested setting.", "info");
       else U.setStatus(el.status, "Done — reduced the PDF from " + U.formatBytes(file.size) + " to " + U.formatBytes(outputSize) + " and started the download.", "success");

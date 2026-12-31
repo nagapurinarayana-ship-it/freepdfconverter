@@ -30,7 +30,8 @@
 
   async function getMsDocParser() {
     if (!msDocParserPromise) {
-      msDocParserPromise = import("/assets/vendor/docjs/index.js").then(function (module) {
+      // The viewer entry point also imports a bare module that browsers cannot resolve.
+      msDocParserPromise = import("/assets/vendor/docjs/msdoc/parser.js").then(function (module) {
         if (!module || typeof module.parseMsDoc !== "function") throw new Error("MS-DOC parser is unavailable.");
         return module.parseMsDoc;
       }).catch(function (error) {
@@ -209,7 +210,7 @@
     return el.pageSize.value === "Letter" ? { width: 612, height: 792 } : { width: 595.28, height: 841.89 };
   }
 
-  function wrapText(text, font, size, maxWidth) {
+  function wrapText(text, measure, maxWidth) {
     var lines = [];
     String(text || "").split("\n").forEach(function (logicalLine) {
       if (!logicalLine) { lines.push(""); return; }
@@ -217,13 +218,13 @@
       var current = "";
       words.forEach(function (word) {
         var candidate = current ? current + " " + word : word;
-        if (font.widthOfTextAtSize(candidate, size) <= maxWidth) { current = candidate; return; }
+        if (measure(candidate) <= maxWidth) { current = candidate; return; }
         if (current) lines.push(current);
-        if (font.widthOfTextAtSize(word, size) <= maxWidth) { current = word; return; }
+        if (measure(word) <= maxWidth) { current = word; return; }
         var chunk = "";
         Array.from(word).forEach(function (char) {
           var test = chunk + char;
-          if (font.widthOfTextAtSize(test, size) <= maxWidth) chunk = test;
+          if (measure(test) <= maxWidth) chunk = test;
           else { if (chunk) lines.push(chunk); chunk = char; }
         });
         current = chunk;
@@ -239,28 +240,53 @@
     var spec = pageSpec(), margin = 54, contentWidth = spec.width - margin * 2;
     var doc = await window.PDFLib.PDFDocument.create();
     var font = await doc.embedFont(window.PDFLib.StandardFonts.Helvetica);
+    var supported = new Set(font.getCharacterSet());
+    var canvas = document.createElement("canvas");
+    var scale = 3;
+    var usedImages = false;
     var page = null, pages = 0, cursorY = 0;
 
     function newPage() { page = doc.addPage([spec.width, spec.height]); cursorY = spec.height - margin; pages += 1; }
     function ensureSpace(height) { if (!page || cursorY - height < margin) newPage(); }
 
     newPage();
-    blocks.forEach(function (block) {
+    for (var block of blocks) {
       var size = Math.max(9, Math.min(24, fontSizeFor(block.style)));
-      var lineHeight = Math.max(14, size * 1.35);
+      // Standard PDF fonts use WinAnsi. Render unsupported scripts with local
+      // browser fonts rather than dropping characters or failing the whole file.
+      var raster = Array.from(block.text).some(function (char) { return !supported.has(char.codePointAt(0)); });
+      var lineHeight = Math.max(14, size * (raster ? 1.6 : 1.35));
       var gap = /heading|title/.test(block.style) ? 8 : 4;
-      wrapText(block.text, font, size, contentWidth).forEach(function (line) {
+      if (raster) {
+        canvas.width = Math.ceil(contentWidth * scale);
+        canvas.height = Math.ceil(lineHeight * scale);
+        var context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas unavailable for document fonts");
+        context.font = size * scale + "px sans-serif";
+      }
+      var measure = raster
+        ? function (text) { return context.measureText(text).width / scale; }
+        : function (text) { return font.widthOfTextAtSize(text, size); };
+      for (var line of wrapText(block.text, measure, contentWidth)) {
         ensureSpace(lineHeight);
-        if (line) page.drawText(line, { x: margin, y: cursorY, size: size, font: font });
+        if (line && raster) {
+          context.clearRect(0, 0, canvas.width, canvas.height);
+          context.fillText(line, 0, size * scale * 1.12);
+          var image = await doc.embedPng(canvas.toDataURL());
+          page.drawImage(image, { x: margin, y: cursorY - size * 0.48, width: contentWidth, height: lineHeight });
+          usedImages = true;
+        } else if (line) {
+          page.drawText(line, { x: margin, y: cursorY, size: size, font: font });
+        }
         cursorY -= lineHeight;
-      });
+      }
       cursorY -= gap;
-    });
+    }
 
     doc.setTitle(file.name.replace(/\.[^.]+$/i, ""));
     doc.setCreator("FreePDF Tools");
     doc.setProducer("FreePDF Tools using pdf-lib");
-    return doc.save({ useObjectStreams: true }).then(function (bytes) { return { bytes: bytes, pages: pages }; });
+    return { bytes: await doc.save({ useObjectStreams: true }), pages: pages, usedImages: usedImages };
   }
 
   function update() {
@@ -283,6 +309,7 @@
     busy = true; update(); U.setProgress(el.progress, 4); U.setStatus(el.status, "Reading the document locally…", "info");
     try {
       blocks = await parseDocument(next);
+      if (!blocks.some(function (block) { return block.text.trim(); })) throw new Error("No readable text found in this document.");
       file = next;
       el.filename.value = U.safeBaseName(next.name);
       U.setProgress(el.progress, 100);
@@ -300,7 +327,8 @@
       var result = await createPdf();
       var name = U.safeBaseName(el.filename.value || file.name) + ".pdf";
       U.downloadBlob(new Blob([result.bytes], { type: "application/pdf" }), name);
-      U.setProgress(el.progress, 100); U.setStatus(el.status, "PDF created: " + name + " (" + result.pages + " pages). Download started.", "success");
+      var note = result.usedImages ? " Some text uses device fonts and was saved as an image. Check those characters before sharing." : "";
+      U.setProgress(el.progress, 100); U.setStatus(el.status, "PDF created: " + name + " (" + result.pages + " pages). Download started." + note, "success");
     } catch (error) {
       console.error(error); U.setProgress(el.progress, 0); U.setStatus(el.status, "Could not create the PDF. Try a simpler or smaller document.", "error");
     } finally { busy = false; update(); }

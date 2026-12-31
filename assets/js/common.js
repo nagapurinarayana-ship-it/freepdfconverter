@@ -67,6 +67,26 @@
     return isFileLike(file) && (file.type === "application/pdf" || /\.pdf$/i.test(file.name));
   }
 
+  // PDF.js 6 keeps the worker on the loading task, including when parsing fails.
+  async function releasePdfTask(task) {
+    if (!task) return;
+    try {
+      await task.destroy();
+    } catch (error) {
+      console.warn("Could not release the PDF reader:", error);
+    }
+  }
+
+  async function readPdf(pdfjs, data) {
+    const task = pdfjs.getDocument({ data, isEvalSupported: false });
+    try {
+      return await task.promise;
+    } catch (error) {
+      await releasePdfTask(task);
+      throw error;
+    }
+  }
+
   function isImage(file) {
     return isFileLike(file) && (/^image\/(jpeg|png|webp)$/i.test(file.type) || /\.(jpe?g|png|webp)$/i.test(file.name));
   }
@@ -214,6 +234,8 @@
     safeBaseName: safeBaseName,
     downloadBlob: downloadBlob,
     isPdf: isPdf,
+    readPdf: readPdf,
+    releasePdf: (pdf) => releasePdfTask(pdf?.loadingTask),
     isImage: isImage,
     totalSize: totalSize,
     setStatus: setStatus,
@@ -225,10 +247,41 @@
   document.querySelectorAll("[data-current-year]").forEach(function (node) {
     node.textContent = String(new Date().getFullYear());
   });
+  const toggle = document.querySelector(".nav-toggle");
+  if (toggle) {
+    const nav = document.getElementById(toggle.getAttribute("aria-controls"));
+    const close = () => toggle.setAttribute("aria-expanded", "false");
+    toggle.hidden = false;
+    toggle.addEventListener("click", function () {
+      toggle.setAttribute("aria-expanded", String(toggle.getAttribute("aria-expanded") !== "true"));
+    });
+    document.addEventListener("click", function (event) {
+      if (!toggle.contains(event.target)) close();
+    });
+    document.addEventListener("focusin", function (event) {
+      if (!nav.contains(event.target) && !toggle.contains(event.target)) close();
+    });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && toggle.getAttribute("aria-expanded") === "true") {
+        close();
+        toggle.focus();
+      }
+    });
+  }
   if ("serviceWorker" in navigator && /^https?:$/.test(window.location.protocol)) {
     window.addEventListener("load", function () {
-      navigator.serviceWorker.register("/service-worker.js").catch(function () {
-        /* The tools still work normally if service-worker registration is unavailable. */
+      const firstToolVisit = !navigator.serviceWorker.controller && location.pathname.startsWith("/tools/");
+      navigator.serviceWorker.register("/service-worker.js").then(async function () {
+        if (!firstToolVisit) return;
+        const registration = await navigator.serviceWorker.ready;
+        // A direct first visit loaded before the worker could cache the tool.
+        const assets = performance.getEntriesByType("resource")
+          .map((entry) => new URL(entry.name))
+          .filter((url) => url.origin === location.origin && url.pathname.startsWith("/assets/"))
+          .map((url) => url.pathname + url.search);
+        registration.active.postMessage({ type: "cache-open-tool", assets });
+      }).catch(function (error) {
+        console.warn("FreePDF offline support unavailable:", error);
       });
     });
   }
