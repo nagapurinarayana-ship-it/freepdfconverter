@@ -1,65 +1,28 @@
-import { access, readFile, readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { toolPaths } from "./tool-registry.mjs";
 
-const root = process.cwd();
-const toolScripts = new Set([
-  "assets/js/common.js",
-  "assets/js/merge-pdf.js",
-  "assets/js/split-pdf.js",
-  "assets/js/unlock-pdf.js",
-  "assets/js/rotate-pdf.js",
-  "assets/js/jpg-to-pdf.js",
-  "assets/js/pdf-to-image.js",
-  "assets/js/watermark-pdf.js",
-  "assets/js/organize-pdf.js",
-  "assets/js/add-page-numbers.js",
-  "assets/js/remove-pdf-metadata.js",
-  "assets/js/crop-pdf.js",
-  "assets/js/extract-pdf-text.js",
-  "assets/js/pdf-to-word.js",
-  "assets/js/word-to-pdf.js",
-  "assets/js/ocr-pdf.js",
-  "assets/js/compress-pdf.js",
-  "assets/js/compress-pdf-worker.js"
-]);
+const scripts = path.join(process.cwd(), "assets", "js");
 const networkPattern = /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(|\bnavigator\.sendBeacon\s*\(/i;
 const forbiddenUploadPattern = /(?:method\s*:\s*["']POST["']|\.open\s*\(\s*["']POST["']|\.send\s*\(|multipart\/form-data|FormData\s*\()/i;
-
 const failures = [];
-for (const relative of toolScripts) {
-  try {
-    const source = await readFile(path.join(root, relative), "utf8");
-    if (networkPattern.test(source)) failures.push(relative + " -> browser network API detected in a document-processing script");
-    if (forbiddenUploadPattern.test(source)) failures.push(relative + " -> upload-style network pattern detected");
-  } catch {
-    failures.push(relative + " -> required script missing");
+
+for (const file of await readdir(scripts, { recursive: true })) {
+  if (!/\.m?js$/.test(file) || ["ads.js", "monetization-config.js"].includes(file)) continue;
+  const source = await readFile(path.join(scripts, file), "utf8");
+  if (networkPattern.test(source) || forbiddenUploadPattern.test(source)) {
+    failures.push(file + " -> direct network API or upload pattern in browser code");
   }
 }
 
-const htmlFiles = [];
-async function collect(directory) {
-  for (const entry of await readdir(directory, {withFileTypes:true})) {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory() && !["node_modules","dist",".git"].includes(entry.name)) await collect(full);
-    else if (entry.isFile() && entry.name.startsWith("tools/") && entry.name.endsWith(".html")) htmlFiles.push(full);
+for (const relative of toolPaths) {
+  const html = await readFile(relative, "utf8");
+  if (/data-ad-zone|ad-choices|(?:ads|monetization-config)\.js/i.test(html)) {
+    failures.push(relative + " -> advertising in a file-processing template");
+  }
+  for (const [, src] of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
+    if (!/^(?:\.\.\/|\/)assets\/(?:js|vendor)\//.test(src)) failures.push(relative + " -> unexpected script " + src);
   }
 }
-await collect(root);
-
-for (const file of htmlFiles) {
-  const relative = path.relative(root, file).replaceAll(path.sep, "/");
-  const html = await readFile(file, "utf8");
-  const scripts = [...html.matchAll(/<script[^>]+src=["']([^"']+)["']/gi)].map(m=>m[1]).filter(src=>src.startsWith("../assets/js/"));
-  for (const src of scripts) {
-    const asset = src.replace(/^\.\.\//, "");
-    if (!toolScripts.has(asset) && /(?:ads|monetization-config|common)\.js$/i.test(asset) === false) continue;
-    const source = await readFile(path.join(root, asset), "utf8");
-    if (networkPattern.test(source) && !/assets\/js\/ads\.js$/.test(asset)) failures.push(relative + " -> local processing page depends on network-capable script " + asset);
-  }
-}
-
-if (failures.length) {
-  console.error("Local-processing source checks failed:\n" + failures.join("\n"));
-  process.exit(1);
-}
-console.log("Local-processing source checks passed: document-processing code contains no direct network APIs or upload patterns.");
+if (failures.length) throw new Error("Local-processing source checks failed:\n" + failures.join("\n"));
+console.log(`Local-processing checks passed for the browser scripts and ${toolPaths.length} tool templates.`);

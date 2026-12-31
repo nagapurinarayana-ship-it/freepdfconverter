@@ -1,13 +1,8 @@
 import { ToolController } from "../core/tool-controller.js?v=20261009-passport-crop-v1";
 import { createImageAdjuster } from "../core/image-adjuster.js?v=20261009-passport-crop-v1";
 import { loadImage } from "../core/image-tool-kit.js?v=20261009-passport-crop-v1";
-import { encodeBestUnderTarget } from "../core/image-form-engine.js?v=20261009-passport-crop-v1";
-import {
-  chooseExtension,
-  reductionPercent,
-  targetBytesFromSelection,
-  isTargetReached
-} from "../core/image-form-policy.js?v=20261009-passport-crop-v1";
+import { bindImageSizeFields, downloadImageResults, encodeBestUnderTarget } from "../core/image-form-engine.js?v=20261009-passport-crop-v1";
+import { targetBytesFromSelection } from "../core/image-form-policy.js?v=20261009-passport-crop-v1";
 
 const MB = window.FreePDF.MB;
 const MAX_FILE = 20 * MB;
@@ -22,7 +17,7 @@ const MANUAL_CROP_FOCUS_Y = 0.5;
 
 const PRESETS = Object.freeze({
   "35x45": { width: 35, height: 45, unit: "mm", dpi: 300, label: "35 × 45 mm" },
-  "2x2": { width: 51, height: 51, unit: "mm", dpi: 300, label: "2 × 2 in / 51 × 51 mm" },
+  "2x2": { width: 50.8, height: 50.8, unit: "mm", dpi: 300, label: "2 × 2 in / 600 × 600 px" },
   "35x35": { width: 35, height: 35, unit: "mm", dpi: 300, label: "35 × 35 mm" }
 });
 
@@ -41,15 +36,6 @@ function renderPreview(url, container, label) {
   image.src = url;
   figure.appendChild(image);
   container.appendChild(figure);
-}
-
-function escapeText(value) {
-  return String(value).replace(/[&<>"]/g, (char) => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;"
-  })[char]);
 }
 
 function resolvePreset(el) {
@@ -217,7 +203,7 @@ export function mount() {
     maxFileMessage: "Each source image must be 20 MB or smaller.",
     emptySummary: "No photos selected",
     initialMessage: "Choose a photo. Processing stays on your device.",
-    readyMessage: "Ready. Choose the required photo size and framing, then create the image file(s). The export preserves the required pixel dimensions; if the size target is too small, the safest higher-quality result is used instead of making the photo blurry.",
+    readyMessage: "Ready. Check the size and framing before creating your photos. If a file exceeds the limit at the required dimensions, it will be marked over limit.",
     readErrorMessage: "One or more selected images could not be read by your browser.",
     onFilesSelected: async ({ files, state, el }) => {
       revokeUrls(state.previewUrls || []);
@@ -263,13 +249,11 @@ export function mount() {
       el.outputPreview.textContent = "";
       updatePresetControls(el);
     },
-    onProcess: async ({
-      files, state, el, setProgress, setStatus, formatBytes, safeBaseName, downloadBlob
-    }) => {
+    onProcess: async (context) => {
+      const { files, state, el, setProgress, setStatus } = context;
       const preset = resolvePreset(el);
       const targetBytes = targetBytesFromSelection(el.targetSize.value, el.customTarget.value);
       const mime = "image/jpeg";
-      const outputExtension = chooseExtension(mime);
 
       revokeUrls(state.outputUrls || []);
       state.outputUrls = [];
@@ -310,59 +294,14 @@ export function mount() {
 
         const url = URL.createObjectURL(result.blob);
         state.outputUrls.push(url);
-        results.push({
-          file,
-          blob: result.blob,
-          url,
-          width: result.width,
-          height: result.height,
-          reached: isTargetReached(result.blob.size, targetBytes),
-          reduction: reductionPercent(file.size, result.blob.size)
-        });
+        results.push({ file, url, ...result });
 
         if (index === 0) {
           renderPreview(url, el.outputPreview, "Prepared ID photo preview for " + file.name);
         }
       }
 
-      for (const result of results) {
-        downloadBlob(
-          result.blob,
-          safeBaseName(result.file.name) + "-id-photo." + outputExtension
-        );
-      }
-
-      el.outputSummary.textContent =
-        results.length + " file" + (results.length === 1 ? "" : "s") +
-        " created at " + preset.label + " · " + formatBytes(targetBytes) + " maximum";
-
-      el.resultList.textContent = "";
-      for (const result of results) {
-        const row = document.createElement("div");
-        row.className = "result-row";
-        row.innerHTML =
-          "<strong>" + escapeText(result.file.name) + "</strong>" +
-          "<span>" + formatBytes(result.blob.size) + " · " +
-          result.width + "×" + result.height + " px · " +
-          result.reduction.toFixed(1) + "% smaller" +
-          (result.reached ? " · target met" : " · closest safe result") +
-          "</span>";
-
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.download = safeBaseName(result.file.name) + "-id-photo." + outputExtension;
-        link.textContent = "Download";
-        row.appendChild(link);
-        el.resultList.appendChild(row);
-      }
-
-      setProgress(100);
-      setStatus(
-        results.length > 1
-          ? "Done — created " + results.length + " ID photos. Individual downloads were started. Your browser may ask to allow multiple downloads."
-          : "Done — ID photo created and direct download started.",
-        "success"
-      );
+      downloadImageResults(context, results, { suffix: "id-photo", targetBytes, detail: preset.label });
     },
     onError: (error, { setStatus }) => {
       setStatus(
@@ -375,17 +314,13 @@ export function mount() {
   });
 
   controller.mount();
-
+  bindImageSizeFields(controller.el);
 
   controller.el.preset.addEventListener("change", async () => {
     updatePresetControls(controller.el);
     if (controller.ready && controller.files.length) {
       await showActiveEditor(controller.files, controller.state, controller.el, controller.state.activeIndex || 0, true);
     }
-  });
-
-  controller.el.targetSize.addEventListener("change", () => {
-    controller.el.customTargetWrap.hidden = controller.el.targetSize.value !== "custom";
   });
 
   controller.el.width.addEventListener("input", async () => {

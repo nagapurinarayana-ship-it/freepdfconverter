@@ -25,6 +25,19 @@ self.addEventListener("activate", function (event) {
   }));
 });
 
+self.addEventListener("message", function (event) {
+  if (event.data?.type !== "cache-open-tool" || !Array.isArray(event.data.assets) || !event.source?.url) return;
+  const page = new URL(event.source.url);
+  if (page.origin !== self.location.origin || !/^\/tools\/[a-z0-9-]+$/.test(page.pathname)) return;
+  const scripts = event.data.assets.filter((url) =>
+    typeof url === "string" && /^\/assets\/(?:js|vendor)\/[\w./-]+\.(?:m?js|wasm)(?:\?v=[\w.-]+)?$/.test(url) &&
+    !url.includes("..") && !PRECACHE_URLS.includes(url)
+  );
+  event.waitUntil(caches.open(RUNTIME_CACHE).then(function (cache) {
+    return cache.addAll([page.pathname, ...new Set(scripts)]);
+  }));
+});
+
 self.addEventListener("fetch", function (event) {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -39,11 +52,11 @@ self.addEventListener("fetch", function (event) {
 
       const copy = response.clone();
       event.waitUntil(caches.open(RUNTIME_CACHE).then(function (cache) {
-        return cache.put(request, copy);
+        return cache.put(url.pathname, copy);
       }));
       return response;
     }).catch(function () {
-      return caches.match(request).then(function (cached) {
+      return caches.match(request, { ignoreSearch: true }).then(function (cached) {
         return cached || caches.match("/offline").then(function (offline) {
           return offline || caches.match("/offline.html");
         });

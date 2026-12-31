@@ -115,7 +115,7 @@ const content = {
       cta: "Word zu PDF öffnen"
     },
     compress: {
-      title: "PDF komprimieren online kostenlos — PDF-Größe reduzieren | FreePDF Tools",
+      title: "PDF online komprimieren und verkleinern | FreePDF Tools",
       description: "PDF-Dateien kostenlos komprimieren und die Dateigröße mit einer verlustfreien browserbasierten Verarbeitung reduzieren.",
       eyebrow: "PDF komprimieren · verlustfrei",
       h1: "PDF komprimieren online",
@@ -183,7 +183,7 @@ const content = {
       cta: "Commencer à fusionner des PDF"
     },
     split: {
-      title: "Diviser un PDF en ligne gratuitement — Extraire des pages | FreePDF Tools",
+      title: "Diviser un PDF et extraire des pages en ligne | FreePDF Tools",
       description: "Divisez un PDF en ligne, extrayez une plage de pages ou créez des PDF individuels avec un traitement dans le navigateur.",
       eyebrow: "Diviser PDF · extraire pages",
       h1: "Diviser un PDF en ligne",
@@ -235,7 +235,7 @@ const content = {
       cta: "Ouvrir Word vers PDF"
     },
     compress: {
-      title: "Compresser un PDF en ligne gratuitement — Réduire la taille | FreePDF Tools",
+      title: "Compresser un PDF en ligne gratuitement | FreePDF Tools",
       description: "Compressez un PDF gratuitement avec une passe sans perte exécutée dans le navigateur et réduisez la taille de fichier lorsque la structure le permet.",
       eyebrow: "Compresser PDF · sans perte",
       h1: "Compresser un PDF en ligne",

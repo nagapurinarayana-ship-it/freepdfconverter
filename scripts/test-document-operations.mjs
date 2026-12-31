@@ -1,15 +1,17 @@
 import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { parseMsDoc } from "@file-viewer/doc";
+import { parseMsDoc } from "../node_modules/@file-viewer/doc/dist/msdoc/parser.js";
 
 const root = process.cwd();
 const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-assert.equal(packageJson.dependencies?.["@file-viewer/doc"], "3.1.2", "MS-DOC parser should stay on the current fixed release");
+const docjsRoot = path.join(root, "node_modules", "@file-viewer", "doc");
+const installed = JSON.parse(await readFile(path.join(docjsRoot, "package.json"), "utf8"));
+assert.equal(packageJson.dependencies["@file-viewer/doc"], installed.version, "Install the exact MS-DOC parser release pinned in package.json");
 
 const wordSource = await readFile(path.join(root, "assets/js/word-to-pdf.js"), "utf8");
 assert.match(wordSource, /getMsDocParser/);
-assert.match(wordSource, /import\("\/assets\/vendor\/docjs\/index\.js"\)/);
+assert.match(wordSource, /import\("\/assets\/vendor\/docjs\/msdoc\/parser\.js"\)/);
 assert.match(wordSource, /\.doc/);
 assert.match(wordSource, /\.docx/);
 assert.match(wordSource, /parseOoxml/);
@@ -26,7 +28,7 @@ assert.match(pdfToWordSource, /application\/vnd\.openxmlformats-officedocument\.
 assert.match(pdfToWordSource, /mimeType:\s*DOCX_MIME/);
 assert.match(pdfToWordSource, /new Blob\(\[blob\],\s*\{ type: DOCX_MIME \}\)/);
 
-const docjsDist = path.join(root, "node_modules", "@file-viewer", "doc", "dist");
+const docjsDist = path.join(docjsRoot, "dist");
 const docjsFiles = new Set();
 async function collectDocjs(directory) {
   const entries = await (await import("node:fs/promises")).readdir(directory, { withFileTypes: true });

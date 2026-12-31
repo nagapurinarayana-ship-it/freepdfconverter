@@ -4,6 +4,7 @@
   var U = window.FreePDF;
   var MAX_FILE = 120 * U.MB;
   var file = null;
+  var originalPages = [];
   var pages = [];
   var busy = false;
   var el = {
@@ -25,11 +26,12 @@
     try {
       var source = await window.PDFLib.PDFDocument.load(await next.arrayBuffer(), { updateMetadata: false });
       file = next;
-      pages = source.getPageIndices().map(function (index) { return { id: U.createId(), originalIndex: index }; });
+      originalPages = source.getPageIndices().map(function (index) { return { id: U.createId(), originalIndex: index }; });
+      pages = originalPages.slice();
       U.setStatus(el.status, "Ready. Reorder or remove pages, then save the organized PDF.", "success");
       U.setProgress(el.progress, 0);
     } catch (error) {
-      console.error(error); file = null; pages = [];
+      console.error(error); file = null; originalPages = []; pages = [];
       U.setStatus(el.status, "Could not open this PDF. Password-protected or damaged files may not work.", "error");
     } finally { busy = false; update(); }
   }
@@ -57,12 +59,12 @@
 
   function reset() {
     if (!file || busy) return;
-    pages.sort(function (a, b) { return a.originalIndex - b.originalIndex; });
-    update(); U.setStatus(el.status, "Original page order restored.", "info");
+    pages = originalPages.slice();
+    update(); U.setStatus(el.status, "All pages restored in their original order.", "info");
   }
 
   function clear() {
-    if (busy) return; file = null; pages = []; update(); U.setProgress(el.progress, 0); U.setStatus(el.status, "Choose one PDF to organize.", "info");
+    if (busy) return; file = null; originalPages = []; pages = []; update(); U.setProgress(el.progress, 0); U.setStatus(el.status, "Choose one PDF to organize.", "info");
   }
 
   el.list.addEventListener("click", function (event) {

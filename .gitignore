@@ -1,3 +1,5 @@
 dist/
 node_modules/
+assets/vendor/docjs/
+assets/vendor/tesseract/
 .DS_Store

@@ -1,6 +1,6 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { pageLabels, pagePathname } from "./site-config.mjs";
+import { pageLabels } from "./site-config.mjs";
 
 const dist = path.join(process.cwd(), "dist");
 const origin = (process.env.SITE_ORIGIN || "https://freepdfconverter-all-in-one.pages.dev").replace(/\/$/, "");
@@ -12,7 +12,7 @@ await collectHtml(dist);
 
 for (const file of files) {
   const relative = path.relative(dist, file).replaceAll(path.sep, "/");
-  if (relative === "index.html") continue;
+  if (["index.html", "404.html", "offline.html"].includes(relative)) continue;
 
   let html = await readFile(file, "utf8");
   html = html.replace(
@@ -20,8 +20,9 @@ for (const file of files) {
     ""
   );
 
-  const canonical = origin + pagePathname(relative);
-  const label = pageLabels[relative] || humanize(relative);
+  // Topic pages already describe their full path inside WebPage.breadcrumb.
+  if (/"@type"\s*:\s*"BreadcrumbList"/.test(html)) continue;
+  const label = pageLabels[relative] || html.match(/<h1>([^<]+)<\/h1>/i)?.[1] || humanize(relative);
 
   const items = [
     {
@@ -37,7 +38,7 @@ for (const file of files) {
       "@type": "ListItem",
       position: 2,
       name: "PDF Guides",
-      item: origin + "/guides"
+      item: origin + "/guides/"
     });
     items.push({
       "@type": "ListItem",

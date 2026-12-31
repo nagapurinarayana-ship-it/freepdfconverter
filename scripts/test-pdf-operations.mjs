@@ -88,4 +88,23 @@ assert.match(pdfjsSource, /getDocument\s*\(/, "self-hosted PDF.js browser bundle
 const pdfjsWorker = await readFile(path.join(root, "assets/vendor/pdfjs/pdf.worker.min.mjs"), "utf8");
 assert.ok(pdfjsWorker.length > 1000, "self-hosted PDF.js worker should not be empty");
 
-console.log("PDF operation tests passed: organize, number, metadata, crop, pdf-lib generation, and PDF.js browser assets.");
+const browser = { URL, window: {}, navigator: {}, document: { querySelector: () => null, querySelectorAll: () => [] } };
+vm.runInNewContext(await readFile(path.join(root, "assets/js/common.js"), "utf8"), browser);
+const { readPdf, releasePdf } = browser.window.FreePDF;
+let active = 0;
+const reader = {
+  getDocument({ data }) {
+    active++;
+    const task = { destroy() { active--; } };
+    task.promise = data.length ? Promise.resolve({ loadingTask: task }) : Promise.reject(new Error("invalid document"));
+    return task;
+  }
+};
+const opened = await readPdf(reader, sampleBytes);
+assert.equal(active, 1);
+await releasePdf(opened);
+assert.equal(active, 0, "clearing the PDF must release its worker");
+await assert.rejects(readPdf(reader, new Uint8Array()), /invalid document/);
+assert.equal(active, 0, "a failed load must release its worker too");
+
+console.log("PDF operation tests passed: organize, number, metadata, crop, generation, and reader cleanup.");

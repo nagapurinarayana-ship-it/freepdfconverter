@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { canonicalPagePathname } from './site-config.mjs';
+import { canonicalPagePathname, decodeHtml } from './site-config.mjs';
 
 const root = fs.existsSync(path.join(process.cwd(), 'dist')) ? path.join(process.cwd(), 'dist') : process.cwd();
 const site = 'https://freepdfconverter-all-in-one.pages.dev';
 const socialImage = `${site}/assets/images/freepdf-tools-social.jpg`;
-const skip = new Set(['404.html', 'google0982473b0f1ce198.html']);
+const skip = new Set(['404.html', 'offline.html', 'google0982473b0f1ce198.html']);
 
 function walk(dir) {
   const out = [];
@@ -34,11 +34,7 @@ function getTitle(html) {
 }
 
 function getDescription(html) {
-  return decodeHtml(html.match(/<meta\b[^>]*\bname=["']description["'][^>]*\bcontent=["']([^"']*)["'][^>]*>/i)?.[1]?.trim() || 'Free private browser-based PDF tools that process documents locally on your device.');
-}
-
-function decodeHtml(value) {
-  return value.replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+  return decodeHtml(html.match(/<meta\b[^>]*\bname=["']description["'][^>]*\bcontent=(["'])(.*?)\1[^>]*>/i)?.[2]?.trim() || 'Free private browser-based PDF tools that process documents locally on your device.');
 }
 
 function escapeHtml(value) {
@@ -58,7 +54,7 @@ function removeMeta(html, attribute, key) {
 function setMeta(html, attribute, key, content) {
   const expected = escapeHtml(content);
   const tags = html.match(metaPattern(attribute, key)) || [];
-  const existing = tags.length === 1 ? tags[0].match(/\bcontent=["']([^"']*)["']/i)?.[1] : null;
+  const existing = tags.length === 1 ? tags[0].match(/\bcontent=(["'])(.*?)\1/i)?.[2] : null;
   if (tags.length === 1 && existing === expected) return html;
   html = removeMeta(html, attribute, key);
   return html.replace(/<\/head>/i, `<meta ${attribute}="${key}" content="${expected}">\n</head>`);
@@ -103,13 +99,10 @@ function removeFaqSchema(html) {
   });
 }
 
-function hasSchemaType(html, type) {
-  for (const match of html.matchAll(/<script\s+type=["']application\/ld\+json["']>([\s\S]*?)<\/script>/gi)) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      if (parsed?.['@type'] === type) return true;
-      if (Array.isArray(parsed?.['@graph']) && parsed['@graph'].some(item => item?.['@type'] === type)) return true;
-    } catch (_) {}
+function hasSchemaType(html, ...types) {
+  for (const match of html.matchAll(/<script\s+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
+    const parsed = JSON.parse(match[1]);
+    if ((parsed['@graph'] || [parsed]).some(item => types.includes(item['@type']))) return true;
   }
   return false;
 }
@@ -148,7 +141,7 @@ for (const file of walk(root)) {
   html = setMeta(html, 'name', 'twitter:image:alt', 'FreePDF Tools — private browser-based PDF utilities');
 
   html = removeFaqSchema(html);
-  if (!hasSchemaType(html, 'WebPage')) {
+  if (!hasSchemaType(html, 'WebPage', 'CollectionPage')) {
     html = appendSchema(html, {
       '@context': 'https://schema.org',
       '@type': 'WebPage',
@@ -160,7 +153,7 @@ for (const file of walk(root)) {
       inLanguage: 'en'
     });
   }
-  if (kind === 'tool' && !hasSchemaType(html, 'WebApplication')) {
+  if (kind === 'tool' && !hasSchemaType(html, 'WebApplication', 'SoftwareApplication')) {
     html = appendSchema(html, {
       '@context': 'https://schema.org',
       '@type': 'WebApplication',

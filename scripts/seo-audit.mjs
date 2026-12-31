@@ -22,9 +22,9 @@ function schemaTypes(html, file) {
   for (const match of html.matchAll(/<script\s+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     try {
       const parsed = JSON.parse(match[1]);
-      if (parsed?.["@type"]) types.push(parsed["@type"]);
-      if (Array.isArray(parsed?.["@graph"])) {
-        for (const item of parsed["@graph"]) if (item?.["@type"]) types.push(item["@type"]);
+      for (const node of parsed["@graph"] || [parsed]) {
+        if (node["@type"]) types.push(node["@type"]);
+        if (node.breadcrumb?.["@type"] === "BreadcrumbList") types.push("BreadcrumbList");
       }
     } catch (error) {
       fail(file + ": invalid JSON-LD (" + error.message + ")");
@@ -64,7 +64,7 @@ async function checkPage(relative, expectedUrl, localized = false) {
   if (!await requireFile(file)) return;
   const html = await readFileSync(file);
   const title = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.trim() || "";
-  const description = html.match(/<meta\s+[^>]*name=["']description["'][^>]*content=["']([^"']*)["'][^>]*>/i)?.[1]?.trim() || "";
+  const description = html.match(/<meta\s+[^>]*name=["']description["'][^>]*content=(["'])(.*?)\1[^>]*>/i)?.[2]?.trim() || "";
   const canonical = html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*href=["']([^"']+)["'][^>]*>/i)?.[1] || "";
   const robots = html.match(/<meta\s+[^>]*name=["']robots["'][^>]*content=["']([^"']+)["'][^>]*>/i)?.[1] || "";
   const canonicalCount = (html.match(/<link\s+[^>]*rel=["']canonical["'][^>]*>/gi) || []).length;
@@ -98,12 +98,17 @@ async function checkPage(relative, expectedUrl, localized = false) {
 
   const types = schemaTypes(html, relative);
   checkStructuredDataUrls(html, relative);
-  if (!types.includes("WebPage") && !types.includes("CollectionPage")) fail(relative + ": missing WebPage/CollectionPage structured data");
+  if (types.filter(type => type === "WebPage" || type === "CollectionPage").length !== 1) {
+    fail(relative + ": expected exactly one page record in structured data");
+  }
+  if (relative !== "index.html" && types.filter(type => type === "BreadcrumbList").length !== 1) {
+    fail(relative + ": expected exactly one breadcrumb list");
+  }
   if (relative.startsWith("tools/") && !types.includes("SoftwareApplication") && !types.includes("WebApplication")) {
     fail(relative + ": tool page missing SoftwareApplication structured data");
   }
-  if (relative.startsWith("guides/") && relative !== "guides/index.html" && !types.includes("Article")) {
-    fail(relative + ": guide page missing Article structured data");
+  if (relative.startsWith("guides/") && relative !== "guides/index.html" && types.filter(type => type === "Article").length !== 1) {
+    fail(relative + ": expected exactly one Article record for the guide");
   }
   if (types.includes("FAQPage")) fail(relative + ": deprecated FAQPage structured data should not be emitted");
   if (/href=["'](?!https?:|mailto:|tel:|#|\/)[^"']*\.html(?:[?#][^"']*)?["']/i.test(html)) {

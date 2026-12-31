@@ -62,6 +62,7 @@ jobs:
             "/contact"
             "/robots.txt"
             "/sitemap.xml"
+            "/ads.txt"
           )
 
           for path in "${pages[@]}"; do
@@ -88,12 +89,20 @@ jobs:
           grep -qi "Guides" <<<"$html"
           grep -qi "Topics" <<<"$html"
 
-          # Adsterra/EffectiveCPM remains the primary monetization path.
+          # Read HTML only. Never generate paid impressions during the sweep.
           grep -qi 'assets/js/monetization-config' <<<"$html"
           grep -qi 'assets/js/ads' <<<"$html"
-          grep -qi 'data-ad-zone="top"' <<<"$html"
-          grep -qi 'profitableratecpmnetwork.com' <<<"$html" || true
-          grep -qi 'highrevenueformat.com' <<<"$html" || true
+          grep -qi 'name="google-adsense-account"' <<<"$html"
+          grep -qi 'data-choice="allow"' <<<"$html"
+          grep -qi 'data-choice="deny"' <<<"$html"
+          grep -qi 'id="tool-search"' <<<"$html"
+          for path in "/tools/merge-pdf" "/tools/pdf-to-word" "/tools/photo-compressor" "/privacy"; do
+            page="$(curl -fsSL --max-time 20 "${SITE_ORIGIN}${path}")"
+            if grep -Eqi 'assets/js/(ads|monetization-config)\.|id="ad-choices"|data-ad-zone|googlesyndication|profitableratecpmnetwork|highrevenueformat' <<<"$page"; then
+              echo "::error title=Unexpected advertising::$path must remain ad-free"
+              exit 1
+            fi
+          done
 
           grep -qi '<header class="site-header">' <<<"$html"
           grep -qi 'PDF to Word' <<<"$html"
@@ -169,6 +178,6 @@ jobs:
             echo
             echo "- Commit: ${GITHUB_SHA}"
             echo "- Scope: UI, UX, functionality, SEO, accessibility, performance, deployment, service worker, monetization"
-            echo "- Adsterra/EffectiveCPM: primary monetization contract checked"
+            echo "- Optional display ads: consent controls, Google verification and ad-free tool pages"
             echo "- Schedule: daily at 03:30 UTC"
           } >> "$GITHUB_STEP_SUMMARY"

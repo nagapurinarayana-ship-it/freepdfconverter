@@ -20,7 +20,7 @@
     "test:ui": "node scripts/check-ui-quality.mjs"
   },
   "dependencies": {
-    "@file-viewer/doc": "3.1.2",
+    "@file-viewer/doc": "3.4.5",
     "tesseract.js": "7.0.0",
     "@tesseract.js-data/eng": "1.0.0",
     "@tesseract.js-data/deu": "1.0.0",

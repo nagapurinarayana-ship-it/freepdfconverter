@@ -1,13 +1,8 @@
 import { ToolController } from "../core/tool-controller.js";
 import { createImageAdjuster } from "../core/image-adjuster.js";
 import { createCanvas, loadImage, makeBlob, removeNearWhite, trimWhitespace } from "../core/image-tool-kit.js";
-import { encodeBestUnderTarget } from "../core/image-form-engine.js";
-import {
-  chooseExtension,
-  reductionPercent,
-  resolveDimensions,
-  targetBytesFromSelection
-} from "../core/image-form-policy.js";
+import { bindImageSizeFields, downloadImageResults, encodeBestUnderTarget } from "../core/image-form-engine.js";
+import { resolveDimensions, targetBytesFromSelection } from "../core/image-form-policy.js";
 
 const MB = window.FreePDF.MB;
 const MAX_FILE = 15 * MB;
@@ -22,12 +17,6 @@ const PRESETS = Object.freeze({
 function revokeUrls(urls = []) {
   for (const url of urls) URL.revokeObjectURL(url);
   urls.length = 0;
-}
-
-function escapeText(value) {
-  return String(value).replace(/[&<>"]/g, (char) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
-  })[char]);
 }
 
 async function prepareThumbSource(image, autoTrim, removeBackground) {
@@ -368,7 +357,8 @@ export function mount() {
       el.outputPreview.textContent = "";
       updateCustomFields(el);
     },
-    onProcess: async ({ files, state, el, setProgress, setStatus, formatBytes, safeBaseName, downloadBlob }) => {
+    onProcess: async (context) => {
+      const { files, state, el, setProgress, setStatus } = context;
       const preset = el.preset.value === "custom"
         ? {
             width: Number(el.width.value || 600),
@@ -457,15 +447,7 @@ export function mount() {
         const outputUrl = URL.createObjectURL(result.blob);
         state.outputUrls.push(outputUrl);
 
-        results.push({
-          file,
-          blob: result.blob,
-          url: outputUrl,
-          width: result.width,
-          height: result.height,
-          reached: result.reached,
-          reduction: reductionPercent(file.size, result.blob.size)
-        });
+        results.push({ file, url: outputUrl, ...result });
 
         if (index === 0) {
           renderPreview(
@@ -479,50 +461,10 @@ export function mount() {
         }
       }
 
-      for (const result of results) {
-        downloadBlob(
-          result.blob,
-          safeBaseName(result.file.name) + "-thumb-impression." + chooseExtension(mime)
-        );
-      }
-
-      const targetMissed = results.some((result) => !result.reached);
-      el.outputSummary.textContent =
-        results.length + " file" + (results.length === 1 ? "" : "s") +
-        " prepared · " + preset.label + " · " + formatBytes(targetBytes) + " maximum" +
-        (removeBackground ? " · transparent PNG" : "") +
-        (targetMissed
-          ? " · closest safe result for one or more files"
-          : " · target met");
-
-      el.resultList.textContent = "";
-      for (const result of results) {
-        const row = document.createElement("div");
-        row.className = "result-row";
-        row.innerHTML =
-          "<strong>" + escapeText(result.file.name) + "</strong>" +
-          "<span>" + formatBytes(result.file.size) + " → " + formatBytes(result.blob.size) +
-          " · " + result.width + "×" + result.height + " px · " +
-          result.reduction.toFixed(1) + "% smaller" +
-          (result.reached ? " · target met" : " · closest safe result") +
-          "</span>";
-
-        const link = document.createElement("a");
-        link.href = result.url;
-        link.download =
-          safeBaseName(result.file.name) + "-thumb-impression." + chooseExtension(mime);
-        link.textContent = "Download";
-        row.appendChild(link);
-        el.resultList.appendChild(row);
-      }
-
-      setProgress(100);
-      setStatus(
-        results.length > 1
-          ? "Done — prepared " + results.length + " thumb impressions. Individual downloads were started. Your browser may ask to allow multiple downloads."
-          : "Done — thumb impression prepared and direct download started.",
-        "success"
-      );
+      downloadImageResults(context, results, {
+        suffix: "thumb-impression", targetBytes,
+        detail: preset.label + (removeBackground ? " · transparent PNG" : "")
+      });
     },
     onError: (error, { setStatus }) => {
       setStatus(
@@ -541,6 +483,7 @@ export function mount() {
   });
 
   controller.mount();
+  bindImageSizeFields(controller.el);
   syncBackgroundFormat(controller.el);
 
   controller.el.preset.addEventListener("change", async () => {
@@ -548,10 +491,6 @@ export function mount() {
     if (controller.ready && controller.files.length) {
       await showActiveEditor(controller.files, controller.state, controller.el, controller.state.activeIndex || 0, true);
     }
-  });
-
-  controller.el.targetSize.addEventListener("change", () => {
-    controller.el.customTargetWrap.hidden = controller.el.targetSize.value !== "custom";
   });
 
   controller.el.background.addEventListener("change", async () => {

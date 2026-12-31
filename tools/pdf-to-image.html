@@ -3,7 +3,7 @@
 <title>PDF to JPG or PNG Free — Convert PDF Pages to Images | FreePDF Tools</title>
 <meta name="description" content="Convert PDF pages to JPG or PNG images free in your browser. Choose page range and resolution, with no PDF upload required."><meta name="theme-color" content="#1f67ff">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="../assets/css/styles.css">
-<script src="../assets/js/common.js" defer></script><script type="module" src="../assets/js/pdf-to-image.js"></script><script src="../assets/js/monetization-config.js" defer></script><script src="../assets/js/ads.js" defer></script>
+<script src="../assets/js/common.js" defer></script><script type="module" src="../assets/js/pdf-to-image.js"></script>
 <link rel="canonical" href="https://freepdfconverter-all-in-one.pages.dev/tools/pdf-to-image">
 <meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1,max-video-preview:-1">
 <meta property="og:type" content="website">
@@ -25,7 +25,7 @@
 </head><body>
 <a class="skip-link" href="#main">Skip to content</a><header class="site-header"><div class="container header-inner"><a class="logo" href="../"><span class="logo-mark">PDF</span><span>FreePDF Tools</span></a><nav class="main-nav"><a href="../#tools">PDF tools</a><a href="../guides/">Guides</a><a href="../privacy">Privacy</a><a href="../about">About</a></nav></div></header>
 <main id="main"><section class="tool-hero"><div class="container"><div class="breadcrumbs"><a href="../">Home</a> / PDF to JPG or PNG</div><span class="eyebrow">PDF pages → images</span><h1>Convert PDF to JPG or PNG</h1><p class="lead">Render selected PDF pages as images locally. Every selected page downloads directly as its own JPG or PNG file.</p></div></section>
-<div class="container"><div class="ad-container" data-ad-zone="top" aria-label="Advertisement"></div></div>
+
 <div class="container tool-shell"><section class="tool-panel"><h2>Choose your PDF</h2>
   <div class="drop-zone" id="dropZone"><div><strong>Drop a PDF here</strong><p>Maximum 60 MB · up to 60 pages per conversion</p><label class="file-picker" for="pdfFile">Choose PDF</label><input class="file-input" id="pdfFile" type="file" accept="application/pdf,.pdf"></div></div>
   <p class="selected-file"><strong id="selectedFile">No PDF selected</strong> · <span id="pageCount">0</span> pages</p>
@@ -33,7 +33,7 @@
   <div class="action-row"><button class="button" id="convertButton" type="button" disabled>Convert pages</button><button class="button danger" id="clearButton" type="button" disabled>Clear</button></div><div class="progress"><span id="progressBar"></span></div><p class="status" id="toolStatus" role="status" aria-live="polite"></p>
 </section><aside class="tool-side"><div class="side-card"><h3>JPG or PNG?</h3><p>JPG usually makes smaller photo-like page images. PNG is lossless and often sharper for screenshots, diagrams and text, but can be much larger.</p></div><div class="side-card"><h3>Memory tip</h3><p>High resolution uses more browser memory. Convert long PDFs in smaller page ranges.</p></div></aside></div>
 <section class="content-section"><div class="container content-narrow"><h2>Turn PDF pages into shareable images</h2><p>This tool uses Mozilla's PDF.js rendering engine in the browser. Choose the pages you want, an output format and a resolution. Each selected PDF page is rendered to a browser canvas and exported as an image without sending your document to a conversion server.</p>
-<h2>Choosing the best output</h2><ul><li><strong>JPG:</strong> good for scanned pages, photographs and smaller downloads.</li><li><strong>PNG:</strong> good for interface screenshots, line art and text when you want lossless image output.</li><li><strong>Standard resolution:</strong> faster and lighter on memory.</li><li><strong>High / Very high:</strong> better for zooming or print, with larger files and more memory use.</li></ul><div class="ad-container" data-ad-zone="content" aria-label="Advertisement"></div>
+<h2>Choosing the best output</h2><ul><li><strong>JPG:</strong> good for scanned pages, photographs and smaller downloads.</li><li><strong>PNG:</strong> good for interface screenshots, line art and text when you want lossless image output.</li><li><strong>Standard resolution:</strong> faster and lighter on memory.</li><li><strong>High / Very high:</strong> better for zooming or print, with larger files and more memory use.</li></ul>
 <p><a href="../guides/pdf-to-jpg-vs-png">Read the PDF to JPG versus PNG guide</a> to choose the best format and resolution for your pages.</p>
 <h2>Frequently asked questions</h2><div class="faq"><details><summary>How are multiple pages downloaded?</summary><p>Each selected page is exported and downloaded directly as its own image. Your browser may ask you to allow multiple downloads.</p></details><details><summary>Does this extract the original images inside a PDF?</summary><p>No. It renders the visible PDF page, so the output matches the full page appearance.</p></details><details><summary>Is my PDF uploaded?</summary><p>No. PDF parsing and rendering occur locally in your browser.</p></details></div>
 </div></section></main>

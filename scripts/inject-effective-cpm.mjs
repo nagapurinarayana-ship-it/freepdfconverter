@@ -1,78 +1,36 @@
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { indexablePages } from "./site-config.mjs";
 
 const dist = path.join(process.cwd(), "dist");
-const MARKER_START = "<!-- freepdf-effectivecpm:start -->";
-const MARKER_END = "<!-- freepdf-effectivecpm:end -->";
-const htmlFiles = [];
-await collectHtml(dist);
+const assets = await readdir(path.join(dist, "assets", "js"));
+const scripts = ["monetization-config", "ads"].map((name) => {
+  const matches = assets.filter((file) => new RegExp(`^${name}\\.[a-f0-9]{10}\\.js$`).test(file));
+  if (matches.length !== 1) throw new Error(`Expected one fingerprinted ${name} script`);
+  return `<script src="/assets/js/${matches[0]}" defer></script>`;
+}).join("\n");
 
-// Runtime monetization lives in assets/js/ads.js. This build step owns only the
-// stable placement contract: one managed placement after the page's primary H1.
-for (const file of htmlFiles) {
-  let html = await readFile(file, "utf8");
-  html = stripLegacyAdMarkup(html);
+const preferences = `<aside class="container ad-preferences" id="ad-choices" aria-label="Ad preferences" hidden>
+  <details>
+    <summary>Ad preferences <span data-ad-state></span></summary>
+    <p>Optional display ads help fund FreePDF Tools. If you allow them, Adsterra and its partners may use cookies, your IP address and device information to show and measure ads on browsing pages. File tools stay ad-free. <a href="/privacy#advertising">Privacy details</a></p>
+    <div class="ad-actions">
+      <button class="button secondary" type="button" data-choice="deny">No thanks</button>
+      <button class="button secondary" type="button" data-choice="allow">Allow display ads</button>
+    </div>
+  </details>
+  <span role="status"></span>
+  <div class="display-slot" hidden><span>Advertisement</span></div>
+</aside>`;
 
-  const zonePattern = /<div class="container">\s*<div class="ad-container[^>]*data-ad-zone=["'][^"']+["'][^>]*><\/div>\s*<\/div>/gi;
-
-  // Remove stale placements that were generated above the primary H1. Recalculate
-  // the H1 after removal because deleting markup shifts string offsets.
-  let h1Match = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/i);
-  if (!h1Match || h1Match.index === undefined) {
-    await writeFile(file, html, "utf8");
-    continue;
+const browsingPages = indexablePages.filter((name) => name === "index.html" || /^(guides|topics)\//.test(name));
+for (const relative of browsingPages) {
+  const file = path.join(dist, relative);
+  const html = await readFile(file, "utf8");
+  if (!html.includes("</main>") || /<input\b[^>]*type=["']file["']/i.test(html)) {
+    throw new Error(`Not a reading page: ${relative}`);
   }
-
-  const originalH1End = h1Match.index + h1Match[0].length;
-  const zonesToRemove = [];
-  for (const match of html.matchAll(zonePattern)) {
-    if (match.index < originalH1End) zonesToRemove.push({ start: match.index, end: match.index + match[0].length });
-  }
-  for (let i = zonesToRemove.length - 1; i >= 0; i -= 1) {
-    const zone = zonesToRemove[i];
-    html = html.slice(0, zone.start) + html.slice(zone.end);
-  }
-
-  // Recalculate the H1 after all pre-H1 zones are removed so any fallback
-  // insertion is guaranteed to occur after the actual primary H1.
-  h1Match = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/i);
-  if (!h1Match || h1Match.index === undefined) {
-    await writeFile(file, html, "utf8");
-    continue;
-  }
-  const h1End = h1Match.index + h1Match[0].length;
-
-  if (!html.includes(MARKER_START)) {
-    const zoneAfterH1 = html.match(zonePattern);
-    if (zoneAfterH1 && zoneAfterH1.index !== undefined && zoneAfterH1.index >= h1End) {
-      const zoneStart = zoneAfterH1.index;
-      const zoneEnd = zoneStart + zoneAfterH1[0].length;
-      html = html.slice(0, zoneStart) + MARKER_START + "\n" + zoneAfterH1[0] + "\n" + MARKER_END + html.slice(zoneEnd);
-    } else {
-      const pageAds = "\n" + MARKER_START + "\n<div class=\"container\"><div class=\"ad-container ad-container-managed\" data-ad-zone=\"content\" aria-label=\"Advertisement\"></div></div>\n" + MARKER_END;
-      html = html.slice(0, h1End) + pageAds + html.slice(h1End);
-    }
-  }
-
-  await writeFile(file, html, "utf8");
+  if (html.includes('id="ad-choices"')) continue;
+  await writeFile(file, html.replace("</head>", scripts + "\n</head>").replace("</main>", "</main>\n" + preferences));
 }
-
-console.log(`Prepared ${htmlFiles.length} HTML pages with stable Adsterra placement hooks.`);
-
-async function collectHtml(directory) {
-  const entries = await readdir(directory, { withFileTypes: true });
-  for (const entry of entries) {
-    const full = path.join(directory, entry.name);
-    if (entry.isDirectory()) await collectHtml(full);
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith(".html")) htmlFiles.push(full);
-  }
-}
-
-function stripLegacyAdMarkup(source) {
-  const escapedStart = MARKER_START.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const escapedEnd = MARKER_END.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const managed = new RegExp(`${escapedStart}[\\s\\S]*?${escapedEnd}`, "g");
-  return source
-    .replace(managed, "")
-    .replace(/\n?\s*<script[^>]+(?:effectivecpmnetwork|highperformanceformat|highrevenueformat|profitableratecpmnetwork)[^>]*><\/script>\n?/gi, "\n");
-}
+console.log(`Prepared optional display advertising on ${browsingPages.length} browsing pages.`);

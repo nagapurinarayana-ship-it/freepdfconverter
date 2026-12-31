@@ -157,7 +157,7 @@ Track directionally rather than using guaranteed numbers:
 
 ## Monetization rule
 
-Traffic content comes first. Keep AdSense, EffectiveCPM and affiliate monetization separate from the product's core workflow. Do not add advertising specifically to manufacture content volume or make a page less useful without ads.
+Keep all file workflows ad-free. Only the English home page, guides and topics offer optional display ads after the content, as described in the [publisher checklist](MONETIZATION.md). Do not create pages just to show ads or make a page less useful without them.
 
 ## Release gates
 

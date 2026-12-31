@@ -16,8 +16,12 @@ for (const item of allLocalizedPaths()) {
   if (!title) failures.push(relative + " -> missing title");
   if (!description) failures.push(relative + " -> missing description");
   if (h1 !== 1) failures.push(relative + " -> expected one h1");
+  const action = html.match(/<div class="hero-actions"><a class="button" href="([^"]+)"[^>]*>([^<]*)<\/a>/);
+  if (!action || !action[2].trim() || /\b(undefined|null)\b/.test(action[2]) || action[1].startsWith("/topics/")) {
+    failures.push(relative + " -> missing localized tool action or linked to a topic instead of a tool");
+  }
   for (const hreflang of ["en","de","fr","es","x-default"]) {
-    if (!html.includes('hreflang="' + hreflang + '"')) failures.push(relative + " -> missing hreflang " + hreflang);
+    if (!html.includes('<link rel="alternate" hreflang="' + hreflang + '"')) failures.push(relative + " -> missing hreflang " + hreflang);
   }
   const canonical = html.match(/<link\s+rel="canonical"\s+href="([^"]+)"/i)?.[1] || "";
   if (!canonical.endsWith(item.path)) failures.push(relative + " -> canonical mismatch");

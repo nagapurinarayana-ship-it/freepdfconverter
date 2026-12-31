@@ -21,9 +21,8 @@ function controls() {
   el.input.disabled = busy; el.convert.disabled = busy || !pdf; el.clear.disabled = busy || !pdf;
   el.quality.disabled = busy || el.format.value !== "jpeg"; el.qualityField.hidden = el.format.value !== "jpeg";
 }
-async function destroyPdf() { if (pdf) { try { await pdf.destroy(); } catch (_) {} } pdf = null; }
-async function reset() {
-  await destroyPdf(); file = null; el.selected.textContent = "No PDF selected"; el.pages.textContent = "0";
+function reset() {
+  U.releasePdf(pdf); pdf = null; file = null; el.selected.textContent = "No PDF selected"; el.pages.textContent = "0";
   el.from.value = "1"; el.to.value = "1"; U.setProgress(el.progress,0); U.setStatus(el.status,"Choose a PDF and select image quality.","info"); controls();
 }
 async function load(collection) {
@@ -33,14 +32,15 @@ async function load(collection) {
   if (next.size > MAX_FILE) return U.setStatus(el.status,"Keep the PDF below 60 MB for browser stability.","error");
   busy = true; controls(); U.setProgress(el.progress,5); U.setStatus(el.status,"Rendering engine is reading the PDF…","info");
   try {
-    await destroyPdf();
+    await U.releasePdf(pdf);
+    pdf = null;
     const data = new Uint8Array(await next.arrayBuffer());
-    pdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+    pdf = await U.readPdf(pdfjsLib, data);
     file = next; el.selected.textContent = next.name + " · " + U.formatBytes(next.size);
     el.pages.textContent = String(pdf.numPages); el.from.value = "1"; el.to.value = String(pdf.numPages);
     U.setProgress(el.progress,100); U.setStatus(el.status,pdf.numPages + " pages loaded. Choose a range and convert.","success");
   } catch (error) {
-    console.error(error); await reset(); U.setStatus(el.status,"Could not open this PDF. It may be encrypted or invalid.","error");
+    console.error(error); reset(); U.setStatus(el.status,"Could not open this PDF. It may be encrypted or invalid.","error");
   } finally { busy = false; controls(); }
 }
 function range() {

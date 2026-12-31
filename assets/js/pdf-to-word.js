@@ -118,17 +118,22 @@ function update() {
   el.from.disabled = busy || !pdf;
   el.to.disabled = busy || !pdf;
   el.ocr.disabled = busy || !pdf;
-  el.ocrLanguage.disabled = busy || !el.ocr.checked;
+  el.ocrLanguage.disabled = busy || !pdf || !el.ocr.checked;
+}
 
-async function destroyPdf() {
-  if (pdf) { try { await pdf.destroy(); } catch (_) {} }
+function destroyPdf() {
+  const previous = pdf;
   pdf = null;
+  return U.releasePdf(previous);
 }
 
 async function destroyWorker() {
-  if (ocrWorker) { try { await ocrWorker.terminate(); } catch (_) {} }
+  const previous = ocrWorker;
   ocrWorker = null;
   ocrWorkerLanguage = "";
+  if (previous) {
+    try { await previous.terminate(); } catch (error) { console.warn("Could not release the OCR worker:", error); }
+  }
 }
 
 async function loadTesseract() {
@@ -201,7 +206,7 @@ async function load(collection) {
   try {
     await destroyPdf();
     await destroyWorker();
-    pdf = await pdfjsLib.getDocument({ data: new Uint8Array(await next.arrayBuffer()), isEvalSupported: false }).promise;
+    pdf = await U.readPdf(pdfjsLib, new Uint8Array(await next.arrayBuffer()));
     file = next;
     el.from.value = "1"; el.to.value = String(pdf.numPages); el.from.max = String(pdf.numPages); el.to.max = String(pdf.numPages);
     U.setProgress(el.progress, 100); U.setStatus(el.status, pdf.numPages + " pages loaded. Choose a range or convert.", "success");
@@ -236,6 +241,14 @@ async function convert() {
       U.setProgress(el.progress, ((number - selected.from + 1) / total) * 82);
     }
 
+    const emptyPages = pages.filter((page) => !page.lines.length);
+    if (emptyPages.length === pages.length) {
+      U.setProgress(el.progress, 0);
+      U.setStatus(el.status, el.ocr.checked
+        ? "No text recognized. Check the OCR language and scan quality."
+        : "No selectable text found. Enable OCR scanned pages and try again.", "error");
+      return;
+    }
     U.setStatus(el.status, "Building an editable DOCX file…", "info");
     const blob = await buildDocx(pages);
     if (blob.type !== DOCX_MIME) throw new Error("DOCX MIME type was not preserved");
@@ -243,16 +256,17 @@ async function convert() {
     const name = U.safeBaseName(file.name) + suffix + ".docx";
     U.downloadBlob(blob, name);
     U.setProgress(el.progress, 100);
-    U.setStatus(el.status, "DOCX created: " + name + ". Download started.", "success");
+    const review = emptyPages.length ? " No text found on PDF pages: " + emptyPages.map((page) => page.number).join(", ") + "." : "";
+    U.setStatus(el.status, "DOCX created: " + name + ". Download started." + review, "success");
   } catch (error) {
     console.error(error); U.setProgress(el.progress, 0); U.setStatus(el.status, error && error.message ? error.message : "Could not create the Word file.", "error");
   } finally { busy = false; update(); }
 }
 
-async function clear() {
+function clear() {
   if (busy) return;
-  await destroyPdf();
-  await destroyWorker();
+  destroyPdf();
+  destroyWorker();
   file = null; el.from.value = "1"; el.to.value = ""; el.ocr.checked = false; el.ocrLanguage.value = "eng";
   U.setProgress(el.progress, 0); U.setStatus(el.status, "Choose a text PDF, or enable OCR for scanned pages.", "info"); update();
 }

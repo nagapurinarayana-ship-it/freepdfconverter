@@ -41,7 +41,6 @@ let busy = false;
 let worker = null;
 let workerPromise = null;
 let workerLanguage = "";
-let lastPages = [];
 
 function xml(value) {
   return String(value == null ? "" : value)
@@ -58,14 +57,12 @@ function paragraph(text) {
   return '<w:p><w:r><w:t xml:space="preserve">' + xml(value) + "</w:t></w:r></w:p>";
 }
 
-function buildDocumentXml(pages) {
+function buildDocumentXml(text) {
   const body = [];
-  pages.forEach(function (page, index) {
-    body.push(paragraph("Page " + page.number));
-    String(page.text || "").split(/\r?\n/).forEach(function (line) {
-      body.push(paragraph(line));
-    });
-    if (index < pages.length - 1) body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+  text.split(/\r?\n/).forEach(function (line, index) {
+    const heading = /^--- Page (\d+) ---$/.exec(line);
+    if (heading && index) body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    body.push(paragraph(heading ? "Page " + heading[1] : line));
   });
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:document xmlns:w="' + W + '" xmlns:r="' + R + '">' +
@@ -74,7 +71,7 @@ function buildDocumentXml(pages) {
     "</w:body></w:document>";
 }
 
-async function buildDocx(pages) {
+async function buildDocx(text) {
   const zip = new window.JSZip();
   zip.file("[Content_Types].xml",
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -95,7 +92,7 @@ async function buildDocx(pages) {
     '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>' +
     "</Relationships>"
   );
-  zip.file("word/document.xml", buildDocumentXml(pages));
+  zip.file("word/document.xml", buildDocumentXml(text));
   zip.file("word/styles.xml",
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<w:styles xmlns:w="' + W + '">' +
@@ -134,7 +131,8 @@ function update() {
   el.summary.textContent = file && pdf
     ? file.name + " · " + pdf.numPages + " pages · " + U.formatBytes(file.size)
     : "No PDF selected";
-  const hasOutput = Boolean(el.output.value.trim());
+  const hasOutput = Boolean(pdf && el.output.value.trim());
+  el.output.readOnly = busy || !pdf;
   el.ocr.disabled = busy || !pdf;
   el.copy.disabled = busy || !hasOutput;
   el.downloadText.disabled = busy || !hasOutput;
@@ -146,20 +144,20 @@ function update() {
   el.language.disabled = busy;
 }
 
-async function destroyPdf() {
-  if (pdf) {
-    try { await pdf.destroy(); } catch (_) {}
-  }
+function destroyPdf() {
+  const previous = pdf;
   pdf = null;
+  return U.releasePdf(previous);
 }
 
 async function destroyWorker() {
-  if (worker) {
-    try { await worker.terminate(); } catch (_) {}
-  }
+  const previous = worker;
   worker = null;
   workerPromise = null;
   workerLanguage = "";
+  if (previous) {
+    try { await previous.terminate(); } catch (error) { console.warn("Could not release the OCR worker:", error); }
+  }
 }
 
 async function loadTesseract() {
@@ -208,16 +206,16 @@ async function select(collection) {
   if (next.size > MAX_FILE) return U.setStatus(el.status, "Keep the PDF below 60 MB for browser stability.", "error");
 
   busy = true;
+  el.output.value = "";
   update();
   U.setProgress(el.progress, 4);
 
   try {
     await destroyPdf();
     const data = new Uint8Array(await next.arrayBuffer());
-    const nextPdf = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+    const nextPdf = await U.readPdf(pdfjsLib, data);
     file = next;
     pdf = nextPdf;
-    el.output.value = "";
     el.from.value = "1";
     el.to.value = String(Math.min(pdf.numPages, MAX_PAGES));
     el.from.max = String(pdf.numPages);
@@ -262,8 +260,9 @@ async function runOcr() {
   if (range.to - range.from + 1 > MAX_PAGES) return U.setStatus(el.status, "OCR at most " + MAX_PAGES + " pages at a time to protect browser memory.", "error");
 
   busy = true;
+  el.output.value = "";
   update();
-  lastPages = [];
+  const pages = [];
   U.setProgress(el.progress, 1);
 
   try {
@@ -280,7 +279,7 @@ async function runOcr() {
         canvas = await renderPage(page);
         U.setStatus(el.status, "OCR on page " + number + " of " + range.to + "…", "info");
         const result = await ocrWorker.recognize(canvas);
-        lastPages.push({ number: number, text: String(result.data && result.data.text || "").trim() });
+        pages.push({ number: number, text: String(result.data && result.data.text || "").trim() });
       } finally {
         if (canvas) {
           canvas.width = 1;
@@ -291,9 +290,8 @@ async function runOcr() {
       U.setProgress(el.progress, ((number - range.from + 1) / total) * 96);
     }
 
-    const output = lastPages.map((page) => "--- Page " + page.number + " ---\n" + page.text).join("\n\n");
-    el.output.value = output.trim();
-    const characters = el.output.value.replace(/--- Page \d+ ---/g, "").trim().length;
+    const characters = pages.reduce((total, page) => total + page.text.length, 0);
+    if (characters) el.output.value = pages.map((page) => "--- Page " + page.number + " ---\n" + page.text).join("\n\n");
     U.setProgress(el.progress, 100);
     U.setStatus(el.status, characters
       ? "OCR complete — recognized about " + characters.toLocaleString() + " text characters. Review the result before relying on it."
@@ -329,7 +327,7 @@ async function downloadDocx() {
   busy = true;
   update();
   try {
-    const blob = await buildDocx(lastPages);
+    const blob = await buildDocx(el.output.value);
     U.downloadBlob(blob, U.safeBaseName(file && file.name) + "-ocr.docx");
     U.setStatus(el.status, "Editable OCR DOCX download started. Review the text and layout in Word.", "success");
   } catch (error) {
@@ -344,8 +342,10 @@ async function downloadDocx() {
 function clear() {
   if (busy) return;
   file = null;
-  lastPages = [];
+  destroyPdf();
+  destroyWorker();
   el.output.value = "";
+  el.from.value = "1";
   el.to.value = "";
   U.setProgress(el.progress, 0);
   U.setStatus(el.status, "Choose a scanned or image-only PDF to begin. English, German, French and Spanish OCR are available locally.", "info");
@@ -357,6 +357,9 @@ el.ocr.addEventListener("click", runOcr);
 el.copy.addEventListener("click", copyText);
 el.downloadText.addEventListener("click", downloadText);
 el.downloadDocx.addEventListener("click", downloadDocx);
+el.output.addEventListener("input", update);
 el.clear.addEventListener("click", clear);
-window.addEventListener("pagehide", function () { destroyWorker(); destroyPdf(); });
+window.addEventListener("pagehide", function (event) {
+  if (!event.persisted) { destroyWorker(); destroyPdf(); }
+});
 clear();

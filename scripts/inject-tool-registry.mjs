@@ -16,66 +16,23 @@ export async function injectToolRegistry(targetFile = path.join(root, "index.htm
     throw new Error("index.html is missing TOOL-REGISTRY markers");
   }
 
-  const categoryGroups = [
-    {
-      id: "pdf",
-      title: "PDF tools",
-      kicker: "Everything for PDFs",
-      ids: ["merge-pdf","split-pdf","unlock-pdf","protect-pdf","rotate-pdf","organize-pdf","add-page-numbers","remove-pdf-metadata","crop-pdf","extract-pdf-text","compress-pdf","ocr-pdf","sign-pdf","watermark-pdf"]
-    },
-    {
-      id: "convert",
-      title: "Convert",
-      kicker: "Change file formats",
-      ids: ["jpg-to-pdf","pdf-to-image","pdf-to-word","word-to-pdf"]
-    },
-    {
-      id: "images",
-      title: "Images & forms",
-      kicker: "Prepare photos for forms",
-      ids: ["photo-compressor","signature-resizer","passport-id-photo-maker","thumb-impression-resizer","handwritten-declaration-resizer"]
-    }
-  ];
-
-  const cardsFor = (tools) => tools
+  const cards = toolRegistry
     .filter((tool) => tool.home !== false)
     .map((tool) => {
       const href = tool.path.replace(/\.html$/i, "");
+      const keywords = escapeHtml(tool.keywords.join(" "));
       return [
-        '<a class="tool-card" href="' + href + '">',
-        '<span class="tool-icon">' + escapeHtml(tool.icon) + "</span>",
-        "<h3>" + escapeHtml(tool.label) + "</h3>",
-        "<p>" + escapeHtml(tool.description) + "</p>",
-        '<span class="go" aria-hidden="true">→</span>',
+        `<a class="tool-card" href="${href}" data-category="${tool.category}" data-keywords="${keywords}">`,
+        `<span class="tool-icon" aria-hidden="true"><svg width="26" height="26" viewBox="0 0 24 24"><path d="${escapeHtml(tool.icon)}"/></svg></span>`,
+        `<h2>${escapeHtml(tool.label)}</h2>`,
+        `<p>${escapeHtml(tool.description)}</p>`,
+        '<svg class="go" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
         "</a>"
       ].join("");
     })
     .join("\n");
 
-  const pane = (id, title, kicker, tools, active) => [
-    '<section class="tool-pane' + (active ? ' is-active' : '') + '" id="pane-' + id + '" aria-labelledby="button-' + id + '" data-tool-pane="' + id + '"' + (active ? '' : ' hidden') + '>',
-    '<div class="tool-pane-heading"><div><div class="tool-category-kicker">' + kicker + '</div><h3>' + title + '</h3></div><span>' + tools.length + ' tools</span></div>',
-    '<div class="tool-card-grid">',
-    cardsFor(tools),
-    '</div>',
-    '</section>'
-  ].join("\n");
-
-  const allTools = toolRegistry.filter((tool) => tool.home !== false);
-  const panes = [
-    pane("all", "All tools", "Complete library", allTools, true),
-    ...categoryGroups.map((group) => {
-      const tools = group.ids.map((id) => toolRegistry.find((tool) => tool.id === id)).filter(Boolean);
-      return pane(group.id, group.title, group.kicker, tools, false);
-    })
-  ].join("\n");
-
-  html = html.slice(0, startIndex + start.length) + "\n" + panes + "\n" + html.slice(endIndex);
-
-  html = html.replace(
-    /<span class="badge" data-tool-count>.*?<\/span>/,
-    '<span class="badge" data-tool-count>' + toolRegistry.length + " free tools</span>"
-  );
+  html = html.slice(0, startIndex + start.length) + "\n" + cards + "\n" + html.slice(endIndex);
 
   await writeFile(targetFile, html, "utf8");
   await normalizeJavaScriptModuleImports(path.join(root, "dist", "assets", "js"));

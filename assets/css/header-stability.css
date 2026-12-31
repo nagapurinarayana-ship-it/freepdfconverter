@@ -1,36 +1,57 @@
-/* FreePDF Tools — shared header visibility guard.
-   The runtime header normalizer was intentionally removed after build-time normalization was introduced.
-   Keep the already-rendered server HTML visible immediately on first paint and on mobile browsers. */
-body .site-header {
-  visibility: visible !important;
-  opacity: 1 !important;
+.site-header {
   position: sticky;
   top: 0;
   z-index: 30;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  view-transition-name: site-header;
 }
-
-body:not(.nav-ready) .site-header {
-  visibility: visible !important;
+.header-inner { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.main-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.main-nav a, .nav-toggle {
+  color: #40506a;
+  padding: 10px 15px;
+  font-size: .94rem;
+  line-height: 1.5;
+  font-weight: 600;
+  border-radius: 9px;
+  text-decoration: none;
 }
-
-.site-header .header-inner {
-  display: flex;
-  visibility: visible !important;
+.main-nav a:hover, .main-nav a:focus-visible, .main-nav a[aria-current], .nav-toggle[aria-expanded="true"] {
+  color: var(--brand-dark);
+  background: #edf3ff;
 }
-
-.site-header .logo,
-.site-header .main-nav,
-.site-header .main-nav a {
-  visibility: visible !important;
-  opacity: 1 !important;
-}
+.nav-toggle { display: none; }
 
 @media (max-width: 760px) {
-  body .site-header {
-    min-height: 58px;
+  .header-inner { min-height: 58px; flex-wrap: wrap; gap: 4px; }
+  .header-inner .logo { font-size: 1rem; min-height: 54px; }
+  .header-inner .logo-mark { width: 29px; height: 33px; font-size: 11px; }
+  .nav-toggle:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: white;
   }
-
-  .site-header .header-inner {
-    min-height: 58px;
+  .nav-toggle[aria-expanded="false"]:not([hidden]) + .main-nav { display: none; }
+  .nav-toggle[aria-expanded="true"] + .main-nav {
+    position: absolute;
+    right: 12px;
+    top: calc(100% + 6px);
+    width: min(260px,calc(100% - 24px));
+    max-height: calc(100vh - 80px);
+    overflow: auto;
+    padding: 8px;
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    background: white;
+    box-shadow: 0 12px 34px rgba(28,49,86,.16);
   }
+  .main-nav a { padding: 11px 12px; }
+}
+@media (max-width: 760px) and (scripting: enabled) {
+  .nav-toggle[aria-expanded="false"] + .main-nav { display: none; }
 }

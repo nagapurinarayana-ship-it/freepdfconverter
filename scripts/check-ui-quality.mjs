@@ -1,9 +1,11 @@
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
+import { pagePathname } from "./site-config.mjs";
 
 const dist = path.join(process.cwd(), "dist");
 const failures = [];
 const htmlFiles = [];
+const publicUrls = new Set();
 
 await collectHtml(dist);
 
@@ -12,6 +14,17 @@ for (const file of htmlFiles) {
   if (relative === "google0982473b0f1ce198.html") continue;
 
   const html = await readFile(file, "utf8");
+  const base = new URL(pagePathname(relative), "https://freepdfconverter-all-in-one.pages.dev/");
+  for (const [, href] of html.matchAll(/\b(?:href|src)="([^"]+)"/gi)) {
+    const target = new URL(href, base);
+    if (target.origin === base.origin && !publicUrls.has(target.pathname)) {
+      failures.push(relative + " -> broken built link or asset " + target.pathname);
+    }
+  }
+  if (html.includes('class="site-header"') && (!html.includes('aria-controls="site-navigation"') ||
+      !html.includes('id="site-navigation"') || !/common\.[a-f0-9]{10}\.js/.test(html))) {
+    failures.push(relative + " -> shared navigation cannot be opened on mobile");
+  }
 
   if (!/<html\b[^>]*\blang=["'][^"']+["']/i.test(html)) {
     failures.push(relative + " -> html element is missing a non-empty lang attribute");
@@ -111,6 +124,10 @@ async function collectHtml(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
     if (entry.isDirectory()) await collectHtml(full);
-    else if (entry.isFile() && entry.name.toLowerCase().endsWith(".html")) htmlFiles.push(full);
+    else if (entry.isFile()) {
+      const relative = path.relative(dist, full).replaceAll(path.sep, "/");
+      if (entry.name.toLowerCase().endsWith(".html")) htmlFiles.push(full);
+      publicUrls.add(pagePathname(relative));
+    }
   }
 }
